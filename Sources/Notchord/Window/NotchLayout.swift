@@ -1,32 +1,28 @@
 import AppKit
 import NotchordCore
 
-/// Toutes les dimensions de l'encoche, dérivées de la taille de l'encoche
-/// physique. La vue et la fenêtre lisent les mêmes valeurs.
+/// The view and window share geometry derived from the physical notch.
 ///
-/// Les rectangles sont exprimés dans un repère propre à l'encoche : `x` compté
-/// depuis l'axe vertical de l'encoche (négatif à gauche), `y` depuis le haut de
-/// l'écran vers le bas.
+/// Measure x from the center of the notch, negative to the left. Measure y down from the top of the
+/// screen.
 struct NotchLayout: Equatable {
-  /// Taille de l'encoche physique (ou simulée sur un écran qui n'en a pas).
+  /// Size of the physical notch or its stand-in on other displays.
   let notch: CGSize
-  /// Faux sur un écran sans encoche : la forme de repos n'a alors rien derrière
-  /// quoi se cacher, et doit s'effacer.
+  /// Without a physical notch, the idle shape must be transparent.
   var hasPhysicalNotch = true
 
-  // Même marge sur les deux ailes. À 2×, les 13 pixels de chaque côté
-  // laissent respirer l'égaliseur sans agrandir la pochette.
+  // Equal margins leave 13 pixels on either side at 2x without enlarging the cover.
   static let equalizerSize = CGSize(width: 15, height: 13)
   private static let wingPadding: CGFloat = 6.5
   var artworkSide: CGFloat { notch.height - 12 }
   var leftWing: CGFloat { artworkSide + 2 * Self.wingPadding }
   var rightWing: CGFloat { Self.equalizerSize.width + 2 * Self.wingPadding }
 
-  /// Hauteur du contenu du panneau déployé, sous l'encoche.
+  /// Height of the expanded content below the notch.
   private static let expandedContentHeight: CGFloat = 146
   private static let expandedMinWidth: CGFloat = 372
 
-  /// Rayon des coins concaves qui raccordent la forme au bord de l'écran.
+  /// Radius of the concave corners at the screen edge.
   func topRadius(for presentation: NotchPresentation) -> CGFloat {
     presentation == .expanded ? 10 : 6
   }
@@ -35,13 +31,12 @@ struct NotchLayout: Equatable {
     presentation == .expanded ? 26 : 10
   }
 
-  /// Rectangle de la forme noire, raccords concaves compris.
+  /// Bounds of the black shape, including its curved joins.
   func rect(for presentation: NotchPresentation) -> CGRect {
     let half = notch.width / 2
     switch presentation {
     case .hidden:
-      // Exactement l'encoche : la forme est alors entièrement cachée
-      // derrière elle.
+      // The idle shape fits entirely behind the physical notch.
       return CGRect(x: -half, y: 0, width: notch.width, height: notch.height)
     case .compact:
       let radius = topRadius(for: .compact)
@@ -56,26 +51,24 @@ struct NotchLayout: Equatable {
 
   func size(for presentation: NotchPresentation) -> CGSize { rect(for: presentation).size }
 
-  /// Zone fixe dans laquelle toutes les formes sont dessinées. La vue SwiftUI
-  /// a toujours cette taille : seule la forme bouge dedans.
+  /// SwiftUI keeps the canvas fixed while the shape animates inside it.
   var canvas: CGRect {
     rect(for: .hidden).union(rect(for: .compact)).union(rect(for: .expanded))
   }
 }
 
-/// L'écran qui porte l'encoche, et la géométrie qu'on en tire.
+/// The display and its notch geometry.
 struct NotchScreen {
   let frame: CGRect
   let layout: NotchLayout
 
-  /// Écran intégré à encoche s'il y en a un ; sinon l'écran principal, avec
-  /// une encoche simulée de la hauteur de la barre de menus, pour que l'app
-  /// reste utilisable sur un Mac sans encoche ou capot fermé.
+  /// Prefer a built-in display with a notch. When the lid is closed or no display has a notch, use
+  /// the height of the main display's menu bar.
   static func current() -> NotchScreen? {
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }),
       let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea
     {
-      // L'encoche est ce qui reste entre les deux zones utilisables du haut.
+      // The gap between the usable areas at the top defines the notch.
       let width = screen.frame.width - left.width - right.width
       return NotchScreen(
         frame: screen.frame,
@@ -88,8 +81,7 @@ struct NotchScreen {
       layout: NotchLayout(notch: CGSize(width: 185, height: menuBarHeight), hasPhysicalNotch: false))
   }
 
-  /// Passe du repère de l'encoche aux coordonnées d'écran d'AppKit (origine en
-  /// bas à gauche).
+  /// Convert to AppKit screen coordinates, which start at the bottom left.
   func screenRect(_ rect: CGRect) -> CGRect {
     CGRect(
       x: (frame.midX + rect.minX).rounded(),

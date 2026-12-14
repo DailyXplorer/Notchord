@@ -7,7 +7,7 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   NowPlaying(
-    track: Track(title: "Titre"),
+    track: Track(title: "Track"),
     clock: PlaybackClock(elapsed: 10, measuredAt: t0, rate: isPlaying ? 1 : 0, duration: 200),
     isPlaying: isPlaying
   )
@@ -72,7 +72,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   @Test func pausedTrackHasAFrozenClockWhateverTheReportedRate() throws {
     let event = try decode(#"{"type":"nowPlaying","title":"Song","rate":1,"elapsed":30,"playing":false}"#)
     guard case .nowPlaying(let nowPlaying, let artwork) = event else {
-      Issue.record("évènement inattendu : \(event)")
+      Issue.record("Unexpected event \(event)")
       return
     }
     #expect(artwork == nil)
@@ -83,11 +83,11 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   @Test func playingTrackWithoutRateAdvancesAtNormalSpeed() throws {
     let event = try decode(#"{"type":"nowPlaying","title":"Song","rate":0,"playing":true,"duration":null}"#)
     guard case .nowPlaying(let nowPlaying, _) = event else {
-      Issue.record("évènement inattendu : \(event)")
+      Issue.record("Unexpected event \(event)")
       return
     }
     #expect(nowPlaying.clock.rate == 1)
-    // Sans horodatage du lecteur, la mesure est datée de sa réception.
+    // Use the receipt time when the player omits its timestamp.
     #expect(nowPlaying.clock.measuredAt == t0)
     #expect(nowPlaying.clock.duration == nil)
   }
@@ -96,7 +96,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     let first = try decode(#"{"type":"nowPlaying","title":"A","pid":42,"clientPID":11,"elapsed":1,"timestamp":100}"#)
     let second = try decode(#"{"type":"nowPlaying","title":"A","pid":42,"clientPID":12,"elapsed":2,"timestamp":101}"#)
     guard case .nowPlaying(let a, _) = first, case .nowPlaying(let b, _) = second else {
-      Issue.record("Deux médias attendus")
+      Issue.record("Expected two Now Playing events")
       return
     }
     var detector = PlaybackDetector()
@@ -110,9 +110,9 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   }
 
   @Test func rejectsWhatItDoesNotUnderstand() {
-    #expect(throws: BridgeEvent.DecodingError.malformed) { try decode("pas du json") }
+    #expect(throws: BridgeEvent.DecodingError.malformed) { try decode("not JSON") }
     #expect(throws: BridgeEvent.DecodingError.malformed) { try decode(#"{"type":"nowPlaying"}"#) }
-    #expect(throws: BridgeEvent.DecodingError.unknownType("autre")) { try decode(#"{"type":"autre"}"#) }
+    #expect(throws: BridgeEvent.DecodingError.unknownType("other")) { try decode(#"{"type":"other"}"#) }
   }
 }
 
@@ -167,7 +167,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     state.expirePauseGrace()
     state.update(nowPlaying: playing(true))
     #expect(state.presentation == .compact)
-    // Une nouvelle pause repart sur un délai de grâce complet.
+    // A new pause gets a full grace period.
     state.update(nowPlaying: playing(false))
     #expect(state.presentation == .compact)
   }
@@ -177,7 +177,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     state.update(nowPlaying: playing(false))
     state.expirePauseGrace()
     var next = playing(false)
-    next.track.title = "Autre"
+    next.track.title = "Other"
     state.update(nowPlaying: next)
     #expect(state.presentation == .compact)
   }
@@ -193,15 +193,15 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
 @Suite struct PlaybackDetectorTests {
   private let start = Date(timeIntervalSince1970: 1_000_000)
 
-  private func report(playing: Bool, elapsed: TimeInterval, at offset: TimeInterval, title: String = "Titre") -> NowPlaying {
+  private func report(playing: Bool, elapsed: TimeInterval, at offset: TimeInterval, title: String = "Track") -> NowPlaying {
     NowPlaying(
       track: Track(title: title),
       clock: PlaybackClock(elapsed: elapsed, measuredAt: start.addingTimeInterval(offset), rate: playing ? 1 : 0, duration: 200),
       isPlaying: playing)
   }
 
-  /// Séquence relevée sur un lecteur web réel pendant que le son sortait :
-  /// (annoncé en lecture, position, instant).
+  /// Samples from a web player during audible playback. Each tuple holds the reported playing flag,
+  /// position, and time.
   private let observed: [(Bool, TimeInterval, TimeInterval)] = [
     (true, 13.387, 0.000), (false, 13.515, 0.128), (false, 13.535, 0.149), (false, 14.058, 0.752),
     (false, 14.560, 1.254), (true, 14.812, 1.523), (false, 15.316, 2.011), (true, 15.316, 2.011),
@@ -211,8 +211,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   @Test func playerThatAdvancesWhileClaimingPauseIsPlaying() {
     var detector = PlaybackDetector()
     let resolved = observed.map { detector.resolve(report(playing: $0.0, elapsed: $0.1, at: $0.2)).isPlaying }
-    // Même les premières annonces contradictoires continuent d'avancer
-    // au rythme de la lecture que le navigateur vient de confirmer.
+    // The first contradictory reports still advance at the rate the browser just confirmed.
     #expect(resolved.allSatisfy { $0 })
   }
 
@@ -228,9 +227,9 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   @Test func realPauseIsShownAtOnce() {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: true, elapsed: 10, at: 0))
-    // La position a avancé depuis l'annonce « en lecture », ce qui est normal.
+    // A later pause can legitimately have a higher position than the last playing report.
     #expect(!detector.resolve(report(playing: false, elapsed: 14, at: 4)).isPlaying)
-    // Le lecteur répète sa pause sans bouger.
+    // The player repeats the same paused position.
     #expect(!detector.resolve(report(playing: false, elapsed: 14, at: 4.6)).isPlaying)
     #expect(!detector.isInferringPlayback)
   }
@@ -245,21 +244,21 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
     _ = detector.resolve(report(playing: true, elapsed: 10, at: 1))
-    // 30 s de lecture plus tard : l'écart colle au temps réel, mais l'ancienne
-    // pause est hors fenêtre.
+    // After 30 seconds the position matches elapsed time, but the prior pause is too old to
+    // compare.
     #expect(!detector.resolve(report(playing: false, elapsed: 40, at: 31)).isPlaying)
   }
 
   @Test func anotherTrackStartsFromScratch() {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
-    #expect(!detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5, title: "Autre")).isPlaying)
+    #expect(!detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5, title: "Other")).isPlaying)
   }
 
   @Test func changingPlayersEvenBrieflyInvalidatesOldPositions() {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
-    _ = detector.resolve(report(playing: true, elapsed: 3, at: 0.2, title: "Autre"))
+    _ = detector.resolve(report(playing: true, elapsed: 3, at: 0.2, title: "Other"))
     #expect(!detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5)).isPlaying)
   }
 

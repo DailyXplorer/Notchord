@@ -1,10 +1,9 @@
-// Dessine l'icône de l'app et écrit Support/Assets.xcassets/AppIcon.appiconset.
+// Generate the app icon in Support/Assets.xcassets/AppIcon.appiconset.
 //
 //     swift scripts/make-app-icon.swift
 //
-// L'icône est décrite ici plutôt que stockée comme un dessin : une encoche
-// noire qui descend du bord haut, avec les barres de l'égaliseur dedans, sur
-// la grille d'icône de macOS (carré arrondi de 824 px dans un canevas de 1024).
+// Draw the notch and bars on the macOS icon grid. The rounded square spans 824 pixels on a
+// 1024-pixel canvas.
 import AppKit
 import SwiftUI
 
@@ -21,12 +20,12 @@ func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
 }
 
-/// Dessin maître, en 1024 px. Repère de Core Graphics : origine en bas à gauche.
+/// Core Graphics places the origin at the bottom left of the 1024-pixel master.
 func drawMaster(in context: CGContext) {
   let space = CGColorSpace(name: CGColorSpace.sRGB)!
   let tilePath = RoundedRectangle(cornerRadius: tileRadius, style: .continuous).path(in: tile).cgPath
 
-  // Ombre portée de la grille macOS, sous le carré.
+  // Cast the shadow under the rounded square.
   context.saveGState()
   context.setShadow(offset: CGSize(width: 0, height: -10), blur: 22, color: color(0x000000, 0.3))
   context.addPath(tilePath)
@@ -38,20 +37,20 @@ func drawMaster(in context: CGContext) {
   context.addPath(tilePath)
   context.clip()
 
-  // Fond : dégradé du bleu clair au violet profond, comme un fond d'écran.
+  // Use a blue-to-violet gradient behind the notch.
   let background = CGGradient(
     colorsSpace: space, colors: [color(0x9db8ff), color(0x6a7cf5), color(0x3f37b8)] as CFArray,
     locations: [0, 0.5, 1])!
   context.drawLinearGradient(
     background, start: CGPoint(x: tile.midX, y: tile.maxY), end: CGPoint(x: tile.midX, y: tile.minY), options: [])
-  // Halo doux en bas à gauche, pour que le fond ne soit pas plat.
+  // Add a soft glow in the lower left.
   let glow = CGGradient(
     colorsSpace: space, colors: [color(0xc9a6ff, 0.55), color(0xc9a6ff, 0)] as CFArray, locations: [0, 1])!
   context.drawRadialGradient(
     glow, startCenter: CGPoint(x: tile.minX + 150, y: tile.minY + 120), startRadius: 0,
     endCenter: CGPoint(x: tile.minX + 150, y: tile.minY + 120), endRadius: 560, options: [])
 
-  // Encoche : même silhouette que dans l'app, raccords concaves en haut.
+  // Match the concave corners at the top of the panel.
   let notch = CGRect(x: tile.midX - 228, y: tile.maxY - 318, width: 456, height: 318)
   let ear: CGFloat = 38
   let corner: CGFloat = 96
@@ -69,7 +68,7 @@ func drawMaster(in context: CGContext) {
   context.fillPath()
   context.restoreGState()
 
-  // Égaliseur : quatre barres aux bouts ronds, centrées dans l'encoche.
+  // Center four rounded bars in the notch.
   let heights: [CGFloat] = [84, 164, 118, 62]
   let barWidth: CGFloat = 44
   let gap: CGFloat = 30
@@ -88,7 +87,7 @@ func drawMaster(in context: CGContext) {
   }
   context.restoreGState()
 
-  // Liseré clair en haut du carré : le relief des icônes macOS.
+  // Highlight the top edge of the square.
   context.saveGState()
   context.addPath(tilePath)
   context.clip()
@@ -116,7 +115,7 @@ let masterImage = master.makeImage()!
 try? FileManager.default.removeItem(at: iconset)
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 
-// Tailles attendues par macOS : chaque taille en points, en 1x et en 2x.
+// Generate each macOS icon size at both 1x and 2x.
 var images: [[String: String]] = []
 for points in [16, 32, 128, 256, 512] {
   for scale in [1, 2] {

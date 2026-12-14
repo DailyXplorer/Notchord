@@ -1,28 +1,24 @@
-// Lecteur factice : publie un « now playing » auprès de macOS sans émettre le
-// moindre son, et journalise les commandes qu'il reçoit. Sert à vérifier
-// l'app de bout en bout sans dépendre de Music ou d'un navigateur.
+// Publish a silent Now Playing session and log commands so the app can be tested without a browser
+// or music player.
 //
-// Usage : swiftc -O -parse-as-library scripts/fake-player.swift -o /tmp/fake-player
-//         /tmp/fake-player [secondes] [côté de la pochette en px] [intervalle de saut en s] [intervalle de clignotement en s] [intervalle de fausse pause en s]
-// Sans arguments : tourne indéfiniment, pochette de 600 px, ne change de
-// morceau que sur commande. Un intervalle de saut enchaîne les morceaux tout
-// seul, pour mesurer le coût d'un changement de piste (avec une pochette de
-// 3000 px, le cas le plus lourd qu'envoie un vrai lecteur).
-// Un intervalle de clignotement retire la session pendant 0,3 s à intervalle
-// fixe, comme macOS le fait parfois de lui-même : l'encoche ne doit pas
-// broncher. Un intervalle de fausse pause republie la position à intervalle
-// fixe en se déclarant « en pause, vitesse 0 » alors que le morceau avance,
-// comme certains lecteurs web : l'encoche doit quand même afficher la lecture.
-// Passer 0 pour un argument qu'on ne veut pas utiliser.
-// Chaque commande reçue est écrite sur stdout (« got next », « got pause »...).
+//     swiftc -O -parse-as-library scripts/fake-player.swift -o /tmp/fake-player
+//     /tmp/fake-player [seconds] [pixels] [skip] [dropout] [false-pause]
+//
+// By default the player runs indefinitely with a 600-pixel cover and changes tracks on command.
+// Use a positive cover size. Set any time interval to zero to disable that timer.
+// Set skip to advance tracks automatically. Try 3000-pixel covers to stress image decoding.
+// Set dropout to hide the session for 0.3 seconds at regular intervals. The panel should stay
+// visible.
+// Set false-pause to publish advancing positions with a paused state and zero rate. The panel
+// should still show playback. Each command appears on stdout.
 
 import AppKit
 import MediaPlayer
 
 let tracks: [(title: String, artist: String, album: String, duration: Double, hue: CGFloat)] = [
-  ("Lumière du matin", "Les Exemples", "Premier essai", 214, 0.58),
-  ("Un titre volontairement très long pour vérifier la troncature", "Jane Doe", "Deuxième essai", 187, 0.05),
-  ("Nocturne", "Trio Fictif", "Troisième essai", 251, 0.78),
+  ("Morning Light", "The Examples", "First Take", 214, 0.58),
+  ("A deliberately long track title to check how the panel truncates text", "Jane Doe", "Second Take", 187, 0.05),
+  ("After Dark", "The Sample Trio", "Third Take", 251, 0.78),
 ]
 
 @MainActor
@@ -36,21 +32,21 @@ final class FakePlayer {
   private var skipTimer: Timer?
   private var flapTimer: Timer?
   private var falsePauseTimer: Timer?
-  /// Vrai en mode « fausse pause » : le lecteur se déclare en pause quoi qu'il fasse.
+  /// In false-pause mode the player reports a pause even while the clock advances.
   private var claimsPause = false
 
   init(artworkSide: CGFloat) {
     self.artworkSide = artworkSide
   }
 
-  /// Enchaîne les morceaux à intervalle fixe.
+  /// Advance tracks at a fixed interval.
   func skipAutomatically(every interval: TimeInterval) {
     skipTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { _ = self?.skip(by: 1, log: "auto next") }
     }
   }
 
-  /// Retire la session 0,3 s, puis la republie, à intervalle fixe.
+  /// Drop the session for 0.3 seconds at a time.
   func flap(every interval: TimeInterval) {
     flapTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
@@ -63,7 +59,7 @@ final class FakePlayer {
     }
   }
 
-  /// Republie la position à intervalle fixe, en se déclarant en pause.
+  /// Report a new position at regular intervals while claiming to be paused.
   func claimPause(every interval: TimeInterval) {
     claimsPause = true
     falsePauseTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
@@ -136,7 +132,7 @@ final class FakePlayer {
     fflush(stdout)
   }
 
-  /// Pochette générée : un dégradé dont la teinte identifie le morceau.
+  /// A different gradient identifies each track.
   private static func artwork(hue: CGFloat, side: CGFloat) -> NSImage {
     let size = NSSize(width: side, height: side)
     return NSImage(size: size, flipped: false) { rect in
@@ -172,7 +168,7 @@ enum FakePlayerApp {
     if arguments.count > 4, let interval = arguments[4], interval > 0 {
       player.claimPause(every: interval)
     }
-    // `player` reste vivant : `run()` ne retourne jamais.
+    // Keep the player alive for the lifetime of the run loop.
     app.run()
   }
 }

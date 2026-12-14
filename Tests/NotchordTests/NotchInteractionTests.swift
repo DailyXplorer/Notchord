@@ -5,11 +5,10 @@ import Testing
 
 @testable import Notchord
 
-/// Clique réellement dans le panneau déployé et vérifie la commande envoyée au
-/// lecteur : couvre le câblage vue -> modèle -> commande, que les tests du
-/// cœur ne voient pas.
+/// Click the expanded panel and check which commands reach the player. This exercises the wiring
+/// between the views and the model.
 @MainActor
-// En série : chaque test ouvre une fenêtre et y envoie des évènements datés.
+// Run in series because each test sends timed events to its own window.
 @Suite(.serialized) struct NotchInteractionTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
@@ -21,36 +20,33 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Titre", artist: "Artiste"),
+          track: Track(title: "Track", artist: "Artist"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))
     model.hoverChanged(true)
-    // Le déploiement attend le délai d'ouverture du modèle.
+    // Allow for the model's hover delay before clicking.
     try await Task.sleep(for: .milliseconds(400))
     #expect(model.presentation == .expanded)
 
     let size = layout.size(for: .expanded)
-    // Fenêtre non clé, comme le panneau de l'app : un clic doit agir sans
-    // que la fenêtre ait le focus. Placée hors écran pour ne rien afficher.
+    // Use an offscreen window without focus so clicks behave as they do in the app.
     let window = NSPanel(
       contentRect: CGRect(x: -4000, y: -4000, width: size.width, height: size.height),
       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    // La vue hôte de l'app, pas un NSHostingView nu : c'est elle qui accepte
-    // le premier clic dans une fenêtre sans focus.
+    // Use the app's hosting view because it accepts the first click in an inactive window.
     let host = NotchHostingView(rootView: NotchView(model: model, layout: layout))
     host.sizingOptions = []
     window.contentView = host
     window.orderFrontRegardless()
     host.layoutSubtreeIfNeeded()
-    // Laisse SwiftUI finir son premier rendu : avant cela, la vue ne sait
-    // pas encore quel contrôle se trouve sous un point donné.
+    // Wait for the first SwiftUI layout before hit testing.
     try await Task.sleep(for: .milliseconds(400))
     return (model, window, { sent.commands })
   }
 
-  /// Clic gauche complet à `x` points du bord gauche et `fromBottom` du bas.
+  /// Send a complete click at the given offsets from the left and bottom edges.
   private func click(_ window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       let event = try #require(
@@ -67,8 +63,8 @@ import Testing
     let (model, window, sent) = try await makeExpandedPanel()
     defer { window.close() }
     let width = layout.size(for: .expanded).width
-    // Rangée de contrôles : trois boutons de 38 pt espacés de 26, centrés,
-    // dont le milieu est à 29 pt du bas (12 de marge + demi-hauteur).
+    // The three centered controls are 38 points wide with 26-point gaps. Their centers sit 29
+    // points from the bottom, including 12 points of padding.
     let centers = [width / 2 - 64, width / 2, width / 2 + 64]
     for x in centers { try await click(window, x: x, fromBottom: 29) }
     #expect(sent().map(\.wireLine) == ["previous", "pause", "next"])
@@ -86,33 +82,31 @@ import Testing
     let (model, window, sent) = try await makeExpandedPanel()
     defer { window.close() }
     let size = layout.size(for: .expanded)
-    // La barre s'étend entre les deux libellés de temps ; on clique en son
-    // milieu, donc vers la moitié des 200 s du morceau.
+    // Click halfway between the time labels to seek to the middle of a 200-second track.
     try await click(window, x: size.width / 2, fromBottom: 12 + 34 + 12 + 7)
     let commands = sent()
     guard case .seek(let position)? = commands.first, commands.count == 1 else {
-      Issue.record("commandes inattendues : \(commands)")
+      Issue.record("Unexpected commands \(commands)")
       return
     }
     #expect(abs(position - 100) < 3)
-    // L'affichage suit tout de suite, sans attendre le lecteur.
+    // The panel should update before the player replies.
     let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
     #expect(abs(shown - position) < 1)
   }
 
-  /// L'app n'a pas d'icône de barre de menus : son menu s'ouvre au clic droit
-  /// sur l'encoche.
+  /// A right-click must open the menu because there is no menu bar icon.
   @Test func rightClickOpensTheAppMenu() async throws {
     let (_, window, _) = try await makeExpandedPanel()
     defer { window.close() }
     let host = try #require(window.contentView as? NotchHostingView)
     let menu = NSMenu()
-    menu.addItem(withTitle: "Quitter Notchord", action: nil, keyEquivalent: "")
+    menu.addItem(withTitle: "Quit Notchord", action: nil, keyEquivalent: "")
     let opened = MenuOpenings()
     menu.delegate = opened
     host.contextMenu = menu
-    // Un menu ouvert bloque dans sa propre boucle d'évènements : ce minuteur,
-    // inscrit dans les modes communs, y tourne et le referme.
+    // A menu runs its own event loop. Register the timer in common modes so it can dismiss the
+    // menu.
     let dismiss: @MainActor @Sendable () -> Void = { menu.cancelTrackingWithoutAnimation() }
     let closer = Timer(timeInterval: 0.3, repeats: true) { _ in MainActor.assumeIsolated { dismiss() } }
     RunLoop.main.add(closer, forMode: .common)
@@ -128,25 +122,24 @@ import Testing
   }
 }
 
-/// Géométrie : ce que la forme a le droit de recouvrir.
+/// Bounds of the visible panel.
 struct NotchLayoutTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
-  /// La forme compacte encadre l'encoche sans la dépasser en hauteur, et son
-  /// aile droite ne porte que l'égaliseur : elle reste plus étroite que la
-  /// gauche, côté icônes de la barre de menus.
+  /// Keep the compact panel as tall as the notch. The bars need less room than the cover, leaving
+  /// more space for menu bar icons on the right.
   @Test func compactShapeHugsTheNotch() {
     let notch = layout.rect(for: .hidden)
     let compact = layout.rect(for: .compact)
     #expect(compact.height == notch.height)
     #expect(compact.minX < notch.minX && compact.maxX > notch.maxX)
     #expect(compact.maxX - notch.maxX < notch.minX - compact.minX)
-    // Sur l'écran Retina de référence, 13 pixels de chaque côté des deux éléments.
+    // Both elements have 13 pixels of padding on each side at 2x.
     #expect(layout.rightWing - NotchLayout.equalizerSize.width == 13)
     #expect(layout.leftWing - layout.artworkSide == 13)
   }
 
-  /// La vue a la taille du canevas : toute forme doit y tenir.
+  /// Every shape must fit inside the fixed canvas.
   @Test func canvasContainsEveryShape() {
     for presentation in [NotchPresentation.hidden, .compact, .expanded] {
       #expect(layout.canvas.contains(layout.rect(for: presentation)))

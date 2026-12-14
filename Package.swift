@@ -11,8 +11,8 @@ let package = Package(
         .executable(name: "Notchord", targets: ["Notchord"])
     ],
     targets: [
-        // Logique pure (modèle, protocole du pont, états de l'encoche) : sans
-        // AppKit, donc testable sans lancer l'app.
+        // Keep the model, bridge protocol, and panel state independent of AppKit so tests can run
+        // without launching the app.
         .target(
             name: "NotchordCore",
             path: "Sources/NotchordCore"
@@ -20,10 +20,8 @@ let package = Package(
         .executableTarget(
             name: "Notchord",
             dependencies: ["NotchordCore"],
-            // Polices, icônes et pont « now playing » vivent dans le bundle
-            // .app (scripts/build-app.sh) : cette cible n'a aucune ressource
-            // SwiftPM. Sources/NowPlayingBridge est compilé à part par ce
-            // même script, car il est chargé par perl et non lié à l'app.
+            // scripts/build-app.sh packages the fonts and icons and builds the bridge separately.
+            // Perl loads the bridge at runtime, so the app does not link against it.
             path: "Sources/Notchord",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -36,8 +34,7 @@ let package = Package(
             dependencies: ["NotchordCore"],
             path: "Tests/NotchordCoreTests"
         ),
-        // Tests d'interface : de vrais évènements souris envoyés à la vraie
-        // vue, dans une fenêtre du process de test.
+        // Send mouse events to the app's views in a window owned by the test process.
         .testTarget(
             name: "NotchordTests",
             dependencies: ["Notchord", "NotchordCore"],

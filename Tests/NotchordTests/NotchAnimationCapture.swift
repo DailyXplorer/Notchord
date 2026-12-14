@@ -4,15 +4,12 @@ import Testing
 
 @testable import Notchord
 
-/// Banc d'essai visuel, hors de la suite normale : affiche la vraie fenêtre de
-/// l'encoche à l'écran, enchaîne apparition, survols et disparition, et filme
-/// le tout. Les défauts d'animation (rebond, clignotement de la fenêtre) ne se
-/// voient que sur l'écran réel, pas dans l'arbre de vues.
+/// This opt-in test records the actual panel as it appears, expands, collapses, and disappears.
+/// Window flicker and spring overshoot are visible only on screen.
 ///
-///     NOTCHORD_CAPTURE=/chemin/film.mov swift test --filter NotchAnimationCapture
+///     NOTCHORD_CAPTURE=/tmp/notchord.mov swift test --filter NotchAnimationCapture
 ///
-/// Quitter Notchord avant : deux encoches se superposeraient.
-/// Chemin du film à écrire ; le banc d'essai ne tourne que s'il est donné.
+/// Quit Notchord first to avoid overlapping panels. The test runs only when an output path is set.
 private let captureOutput = ProcessInfo.processInfo.environment["NOTCHORD_CAPTURE"]
 
 @MainActor
@@ -25,7 +22,7 @@ private let captureOutput = ProcessInfo.processInfo.environment["NOTCHORD_CAPTUR
     let model = NotchModel()
     let controller = NotchPanelController(model: model, contextMenu: NSMenu())
 
-    // Bande filmée : le panneau déployé et une marge, autour de l'encoche.
+    // The recording includes a strip of the desktop around the expanded panel.
     let band = CGRect(x: screen.frame.midX - 240, y: 0, width: 480, height: 200)
     let recorder = Process()
     recorder.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -45,24 +42,23 @@ private let captureOutput = ProcessInfo.processInfo.environment["NOTCHORD_CAPTUR
             isPlaying: true),
           artwork: nil))
     }
-    show("Première piste")
+    show("First track")
     try await pause(1.2)
-    for title in ["Deuxième piste", "Troisième piste"] {
+    for title in ["Second track", "Third track"] {
       model.hoverChanged(true)
-      // Une mise à jour au milieu de l'ouverture ne doit pas dédoubler le titre.
+      // An update while the panel opens must not duplicate the title.
       try await pause(0.27)
       show(title)
       try await pause(1.13)
       model.hoverChanged(false)
       try await pause(1.6)
     }
-    // Sortie puis retour avant la fin du repli : l'animation est interrompue
-    // en plein mouvement.
+    // Reenter before the collapse finishes to interrupt the animation.
     model.hoverChanged(true)
     try await pause(0.5)
     model.hoverChanged(false)
     try await pause(0.36)
-    show("Dernière piste")
+    show("Final track")
     model.hoverChanged(true)
     try await pause(0.3)
     model.hoverChanged(false)
@@ -75,10 +71,8 @@ private let captureOutput = ProcessInfo.processInfo.environment["NOTCHORD_CAPTUR
     withExtendedLifetime(controller) {}
   }
 
-  /// Rend la main à la boucle principale : c'est elle qui exécute les
-  /// minuteurs du modèle et laisse Core Animation afficher les images. (La
-  /// faire tourner depuis le test ne suffit pas : la file principale, sur
-  /// laquelle le modèle programme ses délais, n'est pas réentrante.)
+  /// Yield to the main queue so model timers and Core Animation can run. Spinning the run loop
+  /// inside the test cannot reenter the main queue.
   private func pause(_ seconds: TimeInterval) async throws {
     try await Task.sleep(for: .seconds(seconds))
   }

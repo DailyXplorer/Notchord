@@ -61,7 +61,7 @@ struct NotchModelTests {
     #expect(model.state.nowPlaying?.isPlaying == true)
     model.togglePlayPause()
     #expect(sent == [.pause])
-    // La réponse de pause inclut la dernière demi-seconde de lecture.
+    // The pause response includes the final half second of playback.
     model.handle(.nowPlaying(web, artwork: nil))
     #expect(model.state.nowPlaying?.isPlaying == false)
     model.togglePlayPause()
@@ -84,7 +84,7 @@ struct NotchModelTests {
     model.hoverChanged(true)
     try await Task.sleep(for: .milliseconds(300))
     #expect(model.presentation == .expanded)
-    model.handle(.failure("Déconnexion"))
+    model.handle(.failure("Disconnected"))
     model.handle(.nowPlaying(track("B"), artwork: nil))
     #expect(model.presentation == .compact)
   }

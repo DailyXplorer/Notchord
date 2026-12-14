@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// Silhouette de l'encoche : coins concaves en haut, qui la raccordent au bord
-/// de l'écran comme l'encoche physique, coins convexes en bas.
+/// Concave top corners join the screen edge. Convex bottom corners follow the physical notch.
 ///
-/// Le corps occupe la largeur du cadre moins `topRadius` de chaque côté ; ces
-/// deux bandes ne contiennent que les raccords.
+/// Reserve topRadius on either side for the curved joins.
 struct NotchShape: Shape {
   var topRadius: CGFloat
   var bottomRadius: CGFloat
@@ -18,8 +16,8 @@ struct NotchShape: Shape {
   }
 
   func path(in rect: CGRect) -> Path {
-    // Pendant un rebond du ressort, le cadre peut devenir plus petit que les
-    // rayons : on les borne pour que le tracé reste valide.
+    // A spring can briefly shrink the frame below the corner radii. Clamp them to keep the path
+    // valid.
     let top = max(0, min(topRadius, rect.width / 4, rect.height / 2))
     let bottom = max(0, min(bottomRadius, rect.width / 2 - top, rect.height - top))
     let left = rect.minX + top

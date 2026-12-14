@@ -3,45 +3,39 @@ import NotchordCore
 import Observation
 import SwiftUI
 
-/// État affiché par l'encoche, et les seuls minuteurs de l'app : des délais
-/// ponctuels (ouverture, fermeture, grâce de pause, confirmation d'une lecture
-/// déduite). Aucun n'est répétitif.
+/// All timers are one-shot delays for hover, dismissal, or playback confirmation.
 @MainActor
 @Observable
 final class NotchModel {
   private(set) var state = NotchState()
   private(set) var artwork: Artwork?
-  /// Raison pour laquelle l'app ne peut rien afficher, montrée dans le menu.
+  /// The menu explains why the panel is unavailable.
   private(set) var failure: String?
 
   var presentation: NotchPresentation { state.presentation }
 
-  /// Appelé avant chaque changement de forme, pour que la fenêtre s'agrandisse
-  /// avant que l'animation ne commence.
+  /// Grow the window before the shape starts to animate.
   @ObservationIgnored var onPresentationWillChange: ((NotchPresentation) -> Void)?
   @ObservationIgnored var sendCommand: ((PlayerCommand) -> Void)?
 
   @ObservationIgnored private var hoverWork: DispatchWorkItem?
   @ObservationIgnored private var pauseGraceWork: DispatchWorkItem?
   @ObservationIgnored private var inferenceWork: DispatchWorkItem?
-  /// Corrige les lecteurs qui se disent en pause alors qu'ils jouent.
+  /// Detect players that report a pause while playback continues.
   @ObservationIgnored private var detector = PlaybackDetector()
 
-  /// Délai avant ouverture : traverser l'encoche pour atteindre la barre de
-  /// menus ne doit pas déployer le panneau.
+  /// Ignore a pointer that crosses the notch on its way to the menu bar.
   private static let openDelay: TimeInterval = 0.15
-  /// Délai avant fermeture : tolère une sortie d'un pixel pendant un geste.
+  /// Allow a small slip outside the panel during a gesture.
   private static let closeDelay: TimeInterval = 0.25
 
-  /// Ressort des formes qui grandissent (apparition, déploiement).
+  /// Use a spring when the panel appears or expands.
   static let grow = Animation.spring(response: 0.36, dampingFraction: 0.9)
-  /// Ressort des formes qui rétrécissent, amorti critique : aucun rebond. Un
-  /// rebond ferait remonter le bas de la forme au-dessus du bas de l'encoche
-  /// physique, qui apparaîtrait alors dessous (mesuré : 2 pt pendant 0,2 s
-  /// avec un amortissement de 0,8).
+  /// Critical damping keeps the panel from bouncing above the physical notch as it shrinks. At 0.8
+  /// damping, the bottom of the notch showed through by 2 points for 0.2 seconds.
   static let shrink = Animation.spring(response: 0.3, dampingFraction: 1)
 
-  // MARK: Évènements du pont
+  // MARK: Bridge events
 
   func handle(_ event: BridgeEvent) {
     switch event {
@@ -58,7 +52,7 @@ final class NotchModel {
     case .idle, .failure:
       if case .failure(let reason) = event { failure = reason }
       detector.reset()
-      // Une entrée différée du curseur appartient au panneau qui disparaît.
+      // A pending hover belongs to the panel that just disappeared.
       hoverWork?.cancel()
       hoverWork = nil
       artwork = nil
@@ -68,8 +62,7 @@ final class NotchModel {
     schedulePauseGrace()
   }
 
-  /// Une lecture déduite de la progression ne tient que tant que le lecteur
-  /// continue de publier : sans message pendant le délai, on repasse en pause.
+  /// Inferred playback needs fresh position updates. Revert to paused when the player goes quiet.
   private func scheduleInferenceConfirmation() {
     inferenceWork?.cancel()
     inferenceWork = nil
@@ -87,13 +80,12 @@ final class NotchModel {
   }
 
   private func updateArtwork(for nowPlaying: NowPlaying, data: Data?) {
-    // La pochette peut arriver après le titre. Une mise à jour sans image
-    // du même morceau garde la vignette, jamais celle d'un autre lecteur.
+    // Artwork can arrive after the title. Keep a thumbnail only for the same track and player.
     guard let id = nowPlaying.artworkID, id != artwork?.id else { return }
     artwork = data.flatMap { Artwork(id: id, data: $0) }
   }
 
-  // MARK: Survol
+  // MARK: Hover
 
   func hoverChanged(_ isHovering: Bool) {
     hoverWork?.cancel()
@@ -111,8 +103,7 @@ final class NotchModel {
 
   // MARK: Actions
 
-  // Le lecteur web peut annoncer « pause » pendant que sa position avance.
-  // Une bascule dans cet état risquerait de relancer le son.
+  // A web player may report a pause while its position advances. A toggle could restart playback.
   func togglePlayPause() {
     guard let current = state.nowPlaying else { return }
     detector.reset()
@@ -135,16 +126,14 @@ final class NotchModel {
     let url =
       running?.bundleURL
       ?? track.sourceBundleID.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
-    // Passer par NSWorkspace plutôt que `activate()` : Notchord n'est jamais
-    // l'app active, et macOS refuse qu'une app d'arrière-plan en active une autre.
+    // Use NSWorkspace because macOS can reject activate() calls from a background app.
     guard let url else { return }
     NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
   }
 
-  // MARK: Interne
+  // MARK: State changes
 
-  /// Point de passage unique des changements d'état : prévient la fenêtre si
-  /// la forme change, puis anime.
+  /// Notify the window before animating any change to the panel shape.
   private func mutate(_ change: (inout NotchState) -> Void) {
     var next = state
     change(&next)
@@ -159,14 +148,13 @@ final class NotchModel {
   }
 
   private func schedulePauseGrace() {
-    // Pas de compte à rebours sous le curseur : l'utilisateur regarde le
-    // panneau. Le délai repart quand il le quitte.
+    // Keep the panel open under the pointer. Restart the countdown when the pointer leaves.
     guard state.awaitsPauseGrace, !state.isHovering else {
       pauseGraceWork?.cancel()
       pauseGraceWork = nil
       return
     }
-    // Une notification de pochette ou de position ne prolonge pas la pause.
+    // Position and artwork updates must not extend the pause grace period.
     guard pauseGraceWork == nil else { return }
     let work = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated { self?.mutate { $0.expirePauseGrace() } }

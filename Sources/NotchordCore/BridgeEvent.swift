@@ -1,15 +1,13 @@
 import Foundation
 
-/// Un message du pont « now playing » (Sources/NowPlayingBridge/bridge.m),
-/// décodé et validé. C'est la seule frontière avec des données externes : au
-/// delà, le reste de l'app manipule des types sûrs.
+/// Decode and validate messages from the Now Playing bridge before they reach the model.
 public enum BridgeEvent: Equatable, Sendable {
-  /// `artwork` n'est présent que lorsque la pochette change : le pont ne la
-  /// renvoie pas à chaque message, `NowPlaying.artworkID` dit laquelle afficher.
+  /// The bridge only sends new artwork bytes when needed. NowPlaying.artworkID identifies the image
+  /// to display.
   case nowPlaying(NowPlaying, artwork: Data?)
-  /// Aucun média à afficher.
+  /// No active media.
   case idle
-  /// Le pont ne peut pas fonctionner sur ce système.
+  /// The bridge cannot run on this system.
   case failure(String)
 
   public enum DecodingError: Error, Equatable {
@@ -17,8 +15,7 @@ public enum BridgeEvent: Equatable, Sendable {
     case unknownType(String)
   }
 
-  /// Décode une ligne JSON du pont. `receivedAt` date la mesure de position
-  /// quand le lecteur ne fournit pas son propre horodatage.
+  /// Decode one JSON line. Use receivedAt when the player omits the position timestamp.
   public static func decode(line: Data, receivedAt: Date) throws -> BridgeEvent {
     guard let wire = try? JSONDecoder().decode(Wire.self, from: line) else {
       throw DecodingError.malformed
@@ -31,14 +28,14 @@ public enum BridgeEvent: Equatable, Sendable {
     case "nowPlaying":
       guard let title = wire.title, !title.isEmpty else { throw DecodingError.malformed }
       let isPlaying = wire.playing ?? false
-      // Certains lecteurs annoncent une vitesse de 0 alors qu'ils jouent, ou
-      // n'en annoncent aucune : l'état lecture/pause fait foi.
+      // Some players report a zero or missing rate during playback. Use the playback flag in that
+      // case.
       let rate: Double = isPlaying ? (wire.rate.flatMap { $0 > 0 ? $0 : nil } ?? 1) : 0
       let clock = PlaybackClock(
         elapsed: max(0, wire.elapsed ?? 0),
         measuredAt: wire.timestamp.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
         rate: rate,
-        // Une durée nulle ou absente signale un flux en direct.
+        // A missing or zero duration can indicate a live stream.
         duration: wire.duration.flatMap { $0 > 0 ? $0 : nil }
       )
       let track = Track(
@@ -75,17 +72,15 @@ public enum BridgeEvent: Equatable, Sendable {
   }
 }
 
-/// Découpe le flux d'octets du pont en lignes complètes. Un message avec
-/// pochette dépasse la taille d'une lecture du tube : il arrive en morceaux.
+/// Split the stream into complete lines. A message with artwork can span many pipe reads.
 public struct LineBuffer: Sendable {
   private var pending = Data()
 
   public init() {}
 
-  /// Ajoute un morceau et renvoie les lignes désormais complètes.
+  /// Append a chunk and return any completed lines.
   public mutating func append(_ chunk: Data) -> [Data] {
-    // Une pochette arrive en dizaines de morceaux. Chercher dans le morceau
-    // entrant évite de rescanner toute l'image sur la file de l'interface.
+    // Search only the incoming chunk to avoid rescanning large images on the main queue.
     var lines: [Data] = []
     var remaining = chunk[...]
     while let newline = remaining.firstIndex(of: UInt8(ascii: "\n")) {

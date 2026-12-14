@@ -1,4 +1,4 @@
-// Exerce le vrai protocole du pont sans ouvrir MediaRemote ni piloter le Mac.
+// Exercise the bridge protocol without loading MediaRemote or controlling the active player.
 #import "../../Sources/NowPlayingBridge/bridge.m"
 
 static NSDictionary *info;
@@ -31,7 +31,7 @@ static NSDictionary *song(NSString *title, BOOL cover) {
 static int failures;
 static void check(BOOL condition, const char *description) {
   if (condition) return;
-  fprintf(stderr, "Échec : %s\n", description);
+  fprintf(stderr, "Test failed. %s\n", description);
   failures++;
 }
 
@@ -42,8 +42,8 @@ int main(void) {
     getClient = readClient;
     getPID = readPID;
     sendCommand = command;
-    // Le test lit les lignes JSON que recevrait l'app, y compris les octets
-    // de la couverture que le pont ne garde pas dans son dernier message.
+    // Read the same JSON lines the app would receive, including the artwork bytes that the bridge
+    // omits from its cached message.
     int output[2];
     if (pipe(output) || dup2(output[1], STDOUT_FILENO) < 0) return 2;
     close(output[1]);
@@ -65,15 +65,15 @@ int main(void) {
               @"kMRMediaRemoteNowPlayingInfoDuration": @(INFINITY),
               @"kMRMediaRemoteNowPlayingInfoElapsedTime": @(NAN) };
     emit();
-    delayed(song(@"retard", NO));
+    delayed(song(@"late", NO));
 
     handleCommand(@"18 pause");
-    check(commands == 1 && lastCommand == kPause, "pause refusée au lecteur affiché");
+    check(commands == 1 && lastCommand == kPause, "The player on screen did not receive the pause command");
     handleCommand(@"17 pause");
-    check(commands == 1, "commande de l'ancien panneau");
+    check(commands == 1, "The bridge accepted a command from a stale panel");
     player++;
     handleCommand(@"18 pause");
-    check(commands == 1, "commande adressée à un autre lecteur");
+    check(commands == 1, "The bridge sent a command to a different player");
     info = song(@"", NO);
     emit();
 
@@ -89,20 +89,20 @@ int main(void) {
       [titles addObject:event[@"title"] ?: @""];
       if ([event[@"title"] isEqual:@"C"]) {
         check([event[@"duration"] isEqual:NSNull.null] && [event[@"elapsed"] isEqual:NSNull.null],
-              "durée indéterminée du direct");
+              "Expected null duration and position for a live stream");
       }
       if ([event[@"title"] isEqual:@"B"]) {
         if (event[@"artwork"]) {
           received = [event[@"artwork"] isEqual:@"Y292ZXI="];
         } else {
-          check([event[@"artworkID"] isEqual:NSNull.null], "pochette d'un autre titre ou lecteur");
+          check([event[@"artworkID"] isEqual:NSNull.null], "Artwork leaked across tracks or players");
         }
       }
     }
-    check([titles isEqual:@[@"A", @"B", @"B", @"B", @"C", @"Média sans titre"]],
-          "titre manquant, dupliqué ou reçu en retard");
-    check(received, "octets non renvoyés après une interruption");
-    if (!failures) fprintf(stderr, "Pont validé.\n");
+    check([titles isEqual:@[@"A", @"B", @"B", @"B", @"C", @"Untitled media"]],
+          "A title was missing, duplicated, or out of order");
+    check(received, "The bridge did not resend artwork after an interruption");
+    if (!failures) fprintf(stderr, "Bridge tests passed.\n");
     return failures ? 1 : 0;
   }
 }

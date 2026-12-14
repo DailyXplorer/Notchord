@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SwiftPM ne compile pas le pont chargé par perl. Le test Objective-C exécute
-# ce même code avec des réponses simulées, sans piloter le lecteur du Mac.
+# SwiftPM skips the bridge that Perl loads. Test it separately with simulated responses to avoid
+# controlling the Mac's active player.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

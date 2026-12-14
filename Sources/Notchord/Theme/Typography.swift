@@ -1,22 +1,19 @@
 import CoreText
 import SwiftUI
 
-/// Les deux familles de l'app : Libre Franklin pour les titres, Hubot Sans
-/// pour le texte. Ce sont des polices variables, livrées dans le bundle
-/// (Support/Fonts) et enregistrées par `ATSApplicationFontsPath`.
+/// ATSApplicationFontsPath registers both variable fonts from the app bundle.
 enum Typography {
-  /// Titres : Libre Franklin.
+  /// Libre Franklin for track titles.
   static func title(_ size: CGFloat, weight: CGFloat = 600) -> Font {
     font(family: "Libre Franklin", size: size, axes: [.weight: weight])
   }
 
-  /// Texte courant : Hubot Sans. Sa largeur par défaut est la plus condensée
-  /// de l'axe (75) ; 108 lui redonne des proportions de texte normales.
+  /// Hubot Sans defaults to its narrowest width of 75. Use 108 for body text.
   static func text(_ size: CGFloat, weight: CGFloat = 400) -> Font {
     font(family: "Hubot Sans", size: size, axes: [.weight: weight, .width: 108])
   }
 
-  /// Identifiants OpenType des axes de variation ('wght', 'wdth').
+  /// OpenType variation axes for weight and width.
   private enum Axis: Int {
     case weight = 0x7767_6874
     case width = 0x7764_7468
@@ -29,8 +26,7 @@ enum Typography {
         kCTFontFamilyNameAttribute: family,
         kCTFontVariationAttribute: variations,
       ] as CFDictionary)
-    // Si la famille manque (app lancée hors de son bundle), CoreText retombe
-    // seul sur une police système : le texte reste lisible.
+    // Core Text falls back to a system font when running outside the app bundle.
     return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
   }
 }

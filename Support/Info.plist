@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>fr</string>
+    <string>en</string>
     <key>CFBundleDisplayName</key>
     <string>Notchord</string>
     <key>CFBundleExecutable</key>
     <string>Notchord</string>
-    <!-- Icône de l'app : compilée depuis Assets.xcassets par build-app.sh. -->
+    <!-- build-app.sh compiles the app icon from Assets.xcassets. -->
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -29,17 +29,15 @@
     <string>public.app-category.music</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
-    <!-- App d'encoche : ni Dock ni Cmd+Tab. -->
+    <!-- Keep the panel out of the Dock and the app switcher. -->
     <key>LSUIElement</key>
     <true/>
-    <!-- Pas d'arrêt automatique : l'app n'a aucune fenêtre visible la plupart
-         du temps, et macOS quitte les apps qui paraissent inactives. -->
+    <!-- Keep listening for playback even when no window is visible. -->
     <key>NSSupportsAutomaticTermination</key>
     <false/>
     <key>NSSupportsSuddenTermination</key>
     <false/>
-    <!-- Polices du bundle (Contents/Resources/Fonts), enregistrées au
-         lancement pour ce seul process. -->
+    <!-- Register bundled fonts for this process only. -->
     <key>ATSApplicationFontsPath</key>
     <string>Fonts</string>
     <key>NSHighResolutionCapable</key>

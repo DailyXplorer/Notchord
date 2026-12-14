@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Construit dist/Notchord.app : l'exécutable SwiftPM, le pont « now playing »,
-# les polices et le catalogue d'icônes, le tout signé.
+# Package and sign the Swift executable, Now Playing bridge, fonts, and icons in dist/Notchord.app.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,21 +22,19 @@ mkdir -p "$CONTENTS_DIR/MacOS" "$RESOURCES_DIR/Fonts" "$FRAMEWORKS_DIR"
 cp "$BIN_PATH/$APP_NAME" "$CONTENTS_DIR/MacOS/$APP_NAME"
 cp "$ROOT_DIR/Support/Info.plist" "$CONTENTS_DIR/Info.plist"
 
-# Le pont est une bibliothèque à part : elle n'est pas liée à l'app mais
-# chargée par /usr/bin/perl (voir Sources/NowPlayingBridge/bridge.m). Binaire
-# universel, car elle doit avoir l'architecture du perl du système.
+# The system Perl interpreter loads the bridge separately. Build both architectures so the library
+# matches the host process.
 xcrun clang -dynamiclib -O2 -fobjc-arc \
   -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \
   -framework Foundation \
   "$ROOT_DIR/Sources/NowPlayingBridge/bridge.m" -o "$BRIDGE"
 
-# Polices variables et leurs licences (SIL OFL : la licence accompagne la police).
+# Ship each variable font with its SIL Open Font License.
 cp "$ROOT_DIR/Support/Fonts/"*.ttf "$RESOURCES_DIR/Fonts/"
 cp -R "$ROOT_DIR/Support/Licenses" "$RESOURCES_DIR/Licenses"
 cp "$ROOT_DIR/LICENSE" "$RESOURCES_DIR/Licenses/Notchord-MIT.txt"
 
-# Icônes Phosphor (scripts/sync-phosphor-icons.py) et icône de l'app
-# (scripts/make-app-icon.swift) : actool écrit Assets.car et AppIcon.icns.
+# Compile the Phosphor icons and the app icon into Assets.car and AppIcon.icns.
 asset_plist="$(mktemp -t notchord-assets-plist)"
 trap 'rm -f "$asset_plist"' EXIT
 xcrun actool "$ROOT_DIR/Support/Assets.xcassets" \
@@ -48,18 +45,15 @@ xcrun actool "$ROOT_DIR/Support/Assets.xcassets" \
   --output-partial-info-plist "$asset_plist" \
   --output-format human-readable-text >/dev/null
 
-# Signature. L'app ne demande aucune autorisation système (ni Accessibilité,
-# ni Automatisation), donc une signature ad hoc suffit à la faire tourner. Un
-# certificat « Apple Development » est préféré s'il existe : l'identité de
-# l'app reste alors la même d'un build à l'autre, ce qui garde son inscription
-# « Ouvrir à la connexion ». NOTCHORD_SIGN_IDENTITY force une autre identité.
+# Prefer an Apple Development identity to keep the login item registered across builds. Fall back to
+# ad hoc signing unless NOTCHORD_SIGN_IDENTITY specifies an identity.
 SIGN_IDENTITY="${NOTCHORD_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/"Apple Development:/ && !found { print $2; found=1 }')}"
 if [[ -z "$SIGN_IDENTITY" ]]; then
   echo "No \"Apple Development\" identity found: ad-hoc signing."
   SIGN_IDENTITY="-"
 fi
 
-# Pas d'horodatage sécurisé : il demande le réseau et ne sert qu'à la notarisation.
+# Skip the network timestamp for local builds.
 codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$BRIDGE"
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 codesign --verify --strict "$APP_BUNDLE"

@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# Construit l'app puis l'installe dans /Applications et la lance.
+# Build Notchord, install it in /Applications, and launch it.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILT="$ROOT_DIR/dist/Notchord.app"
 INSTALLED="/Applications/Notchord.app"
 
-# Une application homonyme ne doit jamais être supprimée ou arrêtée.
+# Never stop or remove a different app with the same name.
 if [[ -e "$INSTALLED" || -L "$INSTALLED" ]]; then
   identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALLED/Contents/Info.plist" 2>/dev/null || true)"
   if [[ -L "$INSTALLED" || "$identifier" != "com.local.notchord" ]]; then
-    echo "Installation refusée. Une autre application occupe $INSTALLED." >&2
+    echo "Cannot install Notchord. Another app already exists at $INSTALLED." >&2
     exit 1
   fi
 fi
 
 "$ROOT_DIR/scripts/build-app.sh"
 
-# Copier et vérifier avant de toucher à la version installée. Les renommages
-# restent sur le volume de destination, même si les sources sont sur un autre.
+# Stage and verify the replacement on the destination volume so renames stay on one filesystem.
 stage="$(mktemp -d "/Applications/.notchord.XXXXXXXX")"
 cleanup() {
   if [[ -d "$stage/previous" && ! -e "$INSTALLED" ]]; then
@@ -40,7 +39,7 @@ if [[ -d "$INSTALLED" ]]; then
         sleep 0.1
       done
       if kill -0 "$pid" 2>/dev/null; then
-        echo "Notchord ne s'est pas arrêté. Installation annulée." >&2
+        echo "Notchord is still running. Installation canceled." >&2
         exit 1
       fi
     fi
@@ -53,6 +52,6 @@ if ! open "$INSTALLED"; then
   exit 1
 fi
 
-# Garder une seule copie pour Spotlight et l'ouverture à la connexion.
+# Leave one copy for Spotlight and login items.
 rm -rf "$BUILT"
 echo "Installed and launched: $INSTALLED"

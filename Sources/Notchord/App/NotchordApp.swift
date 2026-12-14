@@ -10,7 +10,7 @@ enum NotchordApp {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
-    // Ni Dock ni Cmd+Tab : l'app vit dans l'encoche.
+    // Keep this accessory app out of the Dock and the app switcher.
     app.setActivationPolicy(.accessory)
     app.run()
   }
@@ -21,12 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let model = NotchModel()
   private let bridge = NowPlayingBridge()
   private var panelController: NotchPanelController?
-  /// Menu de l'app, ouvert au clic droit sur l'encoche ou en rouvrant l'app.
+  /// Open this menu on right-click or when the user reopens the app.
   private let menu = NSMenu()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    // Une seule instance : une seconde (ouverture manuelle alors que l'app
-    // est déjà lancée à la connexion) dessinerait une deuxième encoche.
+    // A second instance would draw another panel over the first one.
     if let bundleID = Bundle.main.bundleIdentifier,
       NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count > 1
     {
@@ -34,8 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return
     }
 
-    // Le menu est reconstruit à l'ouverture : son contenu dépend de l'état
-    // courant, et rien n'est à tenir à jour entre deux ouvertures.
+    // Build the menu on demand so the status reflects the current track and login settings.
     menu.delegate = self
     panelController = NotchPanelController(model: model, contextMenu: menu)
     model.sendCommand = { [bridge] in bridge.send($0) }
@@ -49,10 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   // MARK: Menu
 
-  /// Rouvrir l'app alors qu'elle tourne (Spotlight, Launchpad, dossier
-  /// Applications) affiche son menu sous l'encoche. Notchord n'a ni icône de
-  /// barre de menus ni fenêtre : quand rien ne joue, c'est le seul moyen de
-  /// l'atteindre, notamment pour la quitter.
+  /// Reopening Notchord is the only way to reach the menu when nothing is playing. The app has no
+  /// Dock or menu bar icon.
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if let anchor = panelController?.menuAnchor {
       menu.popUp(positioning: nil, at: anchor, in: nil)
@@ -68,19 +64,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(status)
     menu.addItem(.separator())
 
-    let launchAtLogin = NSMenuItem(title: "Ouvrir à la connexion", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    let launchAtLogin = NSMenuItem(title: "Open at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     launchAtLogin.target = self
     launchAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
     menu.addItem(launchAtLogin)
     menu.addItem(.separator())
 
-    let quit = NSMenuItem(title: "Quitter Notchord", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    let quit = NSMenuItem(title: "Quit Notchord", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     menu.addItem(quit)
   }
 
   private var statusLine: String {
     if let failure = model.failure { return failure }
-    guard let nowPlaying = model.state.nowPlaying else { return "Aucune lecture en cours" }
+    guard let nowPlaying = model.state.nowPlaying else { return "Nothing playing" }
     let track = nowPlaying.track
     return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
   }
@@ -94,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     } catch {
       let alert = NSAlert()
-      alert.messageText = "Impossible de modifier l'ouverture à la connexion"
+      alert.messageText = "Couldn’t change the Open at Login setting"
       alert.informativeText = error.localizedDescription
       NSApp.activate(ignoringOtherApps: true)
       alert.runModal()

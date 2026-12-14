@@ -1,40 +1,35 @@
 import Foundation
 
-/// Les trois formes que prend l'encoche.
+/// The three panel presentations.
 public enum NotchPresentation: Equatable, Sendable {
-  /// Rien à l'écran : l'app ne dessine ni n'anime quoi que ce soit.
+  /// Nothing to display or animate.
   case hidden
-  /// Pochette et égaliseur de part et d'autre de l'encoche.
+  /// Cover and bars on either side of the notch.
   case compact
-  /// Panneau déployé avec titre, progression et contrôles.
+  /// Track details, progress, and controls.
   case expanded
 }
 
-/// État dont découle la forme de l'encoche. La forme n'est jamais stockée :
-/// elle se calcule, ce qui interdit les combinaisons incohérentes (panneau
-/// déployé sans média, par exemple).
+/// Derive the presentation from the state so the panel cannot expand without media.
 public struct NotchState: Equatable, Sendable {
   public private(set) var nowPlaying: NowPlaying?
   public var isHovering = false
-  /// Vrai quand la lecture est en pause depuis plus longtemps que
-  /// `pauseGrace` : l'encoche s'efface au lieu de rester affichée sur un
-  /// morceau abandonné.
+  /// Hide an abandoned track after the pause grace period expires.
   public private(set) var pauseGraceExpired = false
 
-  /// Durée pendant laquelle un morceau en pause reste visible.
+  /// How long a paused track stays visible.
   public static let pauseGrace: TimeInterval = 120
 
   public init() {}
 
   public var presentation: NotchPresentation {
     guard let nowPlaying else { return .hidden }
-    // Le survol n'est possible que si l'encoche était déjà visible : tant que
-    // le curseur est dessus, on ne la retire pas sous la main de l'utilisateur.
+    // Hover can start only on a visible panel. Keep it open until the pointer leaves.
     if isHovering { return .expanded }
     return nowPlaying.isPlaying || !pauseGraceExpired ? .compact : .hidden
   }
 
-  /// Vrai quand il faut compter le délai de grâce : en pause, pas encore échu.
+  /// Count down only while paused and before the grace period expires.
   public var awaitsPauseGrace: Bool {
     guard let nowPlaying else { return false }
     return !nowPlaying.isPlaying && !pauseGraceExpired
@@ -54,7 +49,7 @@ public struct NotchState: Equatable, Sendable {
     pauseGraceExpired = true
   }
 
-  /// Applique un saut tout de suite, sans attendre la confirmation du lecteur.
+  /// Reflect a seek immediately while waiting for the player to confirm it.
   public mutating func seek(to position: TimeInterval, at now: Date) {
     guard let current = nowPlaying else { return }
     nowPlaying?.clock = current.clock.seeking(to: position, at: now)

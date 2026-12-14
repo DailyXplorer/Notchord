@@ -1,19 +1,11 @@
-// Pont « now playing » : diffuse sur stdout, en JSON (une ligne par évènement),
-// le média en cours de lecture sur le Mac, et exécute les commandes reçues sur
-// stdin (lecture/pause, piste suivante...).
+// Publish one JSON event per line on stdout and read player commands from stdin.
 //
-// Pourquoi une bibliothèque chargée dans /usr/bin/perl plutôt que du code dans
-// l'app : depuis macOS 15.4, MediaRemote ne répond qu'aux process signés par
-// Apple. Appelé depuis l'app, MRMediaRemoteGetNowPlayingInfo renvoie nil ;
-// appelé depuis perl (binaire système), il renvoie les données. Mesuré sur
-// macOS 27.0.1 avec scripts/fake-player.swift.
+// On macOS 27.0.1, MRMediaRemoteGetNowPlayingInfo returned nil in the app but supplied data when
+// the same bridge ran inside /usr/bin/perl. We tested with scripts/fake-player.swift.
 //
-// MediaRemote est un framework privé : aucune garantie de stabilité. Tous les
-// symboles sont résolus à l'exécution et leur absence est signalée à l'app au
-// lieu de faire planter le pont.
+// MediaRemote is private. Resolve symbols at runtime and report missing requirements to the app.
 //
-// Le pont est entièrement piloté par évènements (notifications MediaRemote,
-// lecture de stdin) : il ne consomme rien quand rien ne change.
+// MediaRemote notifications and stdin drive the bridge without polling.
 
 #import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
@@ -30,7 +22,7 @@ typedef NSString *(*MRClientStringFn)(id);
 typedef Boolean (*MRSendCommandFn)(uint32_t, NSDictionary *);
 typedef void (*MRSetElapsedFn)(double);
 
-// Valeurs de l'énumération MRCommand.
+// Raw MRCommand values.
 enum { kPlay = 0, kPause = 1, kNextTrack = 4, kPreviousTrack = 5 };
 
 static MRGetInfoFn getInfo;
@@ -43,25 +35,18 @@ static MRClientStringFn clientParentBundleID;
 static MRSendCommandFn sendCommand;
 static MRSetElapsedFn setElapsed;
 
-// Dernier message envoyé (sans les données de pochette), pour ne jamais
-// envoyer deux fois de suite le même état.
+// Keep the previous message without its image bytes to suppress duplicate updates.
 static NSDictionary *lastSent;
 static BOOL emitScheduled;
-// Les quatre lectures MediaRemote sont asynchrones. Une réponse de la
-// requête précédente ne doit jamais écraser une session plus récente.
+// All four MediaRemote reads are asynchronous. A late reply must never replace a newer session.
 static uint64_t revision;
-// Numéro de la disparition de session en attente de confirmation, 0 s'il n'y
-// en a pas. Un numéro plutôt qu'un booléen : si la session revient puis
-// disparaît à nouveau, le minuteur de la première disparition ne doit pas
-// confirmer la seconde avant son propre délai.
+// Zero means no pending dismissal. A generation counter prevents an old timeout from confirming a
+// second disappearance after the session briefly returns.
 static uint64_t pendingIdle;
 static uint64_t idleCounter;
 
-// Délai avant d'annoncer qu'il n'y a plus de média. macOS retire puis rend la
-// session d'un lecteur plusieurs fois par seconde dans certaines situations
-// (mesuré : trous de 0,1 à 1 s avec un lecteur qui n'émet pas de son, et les
-// lecteurs réels en ont entre deux pistes). Annoncés tels quels, ces trous
-// feraient disparaître et réapparaître l'encoche à chaque fois.
+// macOS can drop a session between tracks. We observed gaps of 0.1 to 1 second with a silent
+// player. Wait before reporting idle to avoid flicker.
 static const int64_t kIdleConfirmationDelayMs = 1500;
 
 static void writeLine(NSDictionary *object) {
@@ -73,7 +58,7 @@ static void writeLine(NSDictionary *object) {
   size_t remaining = line.length;
   while (remaining > 0) {
     ssize_t written = write(STDOUT_FILENO, bytes, remaining);
-    // stdout fermé : l'app n'existe plus, le pont n'a plus de raison d'être.
+    // The app closed its end of the pipe, so the bridge can exit.
     if (written <= 0) exit(0);
     bytes += written;
     remaining -= (size_t)written;
@@ -93,13 +78,12 @@ static id stringOrNull(id value) {
 }
 
 static id numberOrNull(id value) {
-  // Un direct peut avoir une durée infinie ou une position indéterminée.
-  // NSJSONSerialization lève une exception pour NaN et les infinis.
+  // Live streams can have unbounded durations or unknown positions. NSJSONSerialization rejects NaN
+  // and infinity.
   return [value isKindOfClass:NSNumber.class] && isfinite([value doubleValue]) ? value : NSNull.null;
 }
 
-// N'écrit le message que s'il diffère du précédent : l'app n'est réveillée
-// que par un changement réel.
+// Wake the app only when the state changes.
 static void sendIfChanged(NSMutableDictionary *message, NSString *artworkBase64) {
   if ([message isEqualToDictionary:lastSent]) return;
   lastSent = [message copy];
@@ -116,11 +100,11 @@ static void confirmIdle(uint64_t disappearance) {
 static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   NSString *title = info[@"kMRMediaRemoteNowPlayingInfoTitle"];
   if (![title isKindOfClass:NSString.class] || title.length == 0) {
-    // WebKit peut masquer le titre et la pochette tout en publiant une
-    // session pilotable. Sa pause reste accessible sans dévoiler la page.
+    // WebKit can hide the title and cover while still accepting commands. Keep pause available
+    // without exposing page details.
     BOOL samePlayer = [lastSent[@"clientPID"] isEqual:@(pid)];
     if (pid > 0 && info.count && (playing || samePlayer)) {
-      title = @"Média sans titre";
+      title = @"Untitled media";
     } else {
       if (pendingIdle == 0) {
         uint64_t disappearance = ++idleCounter;
@@ -144,15 +128,13 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   message[@"playing"] = @((BOOL)playing);
   message[@"clientPID"] = @(pid);
 
-  // Instant auquel `elapsed` a été mesuré : l'app extrapole la position
-  // à partir de là, sans jamais avoir à réinterroger le pont.
+  // Timestamp the position so the app can extrapolate without querying the bridge again.
   NSDate *timestamp = info[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
   message[@"timestamp"] = [timestamp isKindOfClass:NSDate.class]
       ? numberOrNull(@(timestamp.timeIntervalSince1970))
       : (id)NSNull.null;
 
-  // Pour un site web, le client est un process WebKit : l'app à ouvrir
-  // au clic est son parent (Safari, Chrome...).
+  // For web playback the client can be a renderer. Open the browser that owns it.
   NSString *bundleID = nil;
   if (client) {
     if (clientParentBundleID) bundleID = clientParentBundleID(client);
@@ -160,17 +142,14 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   }
   message[@"bundleID"] = stringOrNull(bundleID);
 
-  // Identifiant le plus fiable de l'app à ouvrir : le process
-  // « responsable » de la source. Pour une page web, la source est un
-  // process de rendu WebKit et son responsable est le navigateur ; le
-  // nom du parent ci-dessus n'est pas toujours renseigné (mesuré : absent
-  // juste après un changement de source).
+  // Prefer the responsible process ID. The browser's bundle identifier can be missing just after
+  // the source changes.
   pid_t owner = (pid > 0 && responsiblePID) ? responsiblePID(pid) : pid;
   if (owner <= 0) owner = pid;
   message[@"pid"] = owner > 0 ? @(owner) : (id)NSNull.null;
 
-  // L'app oublie la vignette dès qu'elle reçoit un autre morceau sans
-  // image. Seul le message précédent permet donc d'omettre les octets.
+  // The app discards its thumbnail when another track arrives without artwork. Only the immediately
+  // preceding message can justify skipping the image bytes.
   id previous = lastSent[@"artworkID"];
   NSData *artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
   NSString *artworkBase64 = nil;
@@ -197,8 +176,7 @@ static void emit(void) {
     getIsPlaying(main, ^(Boolean playing) {
       getClient(main, ^(id client) {
         getPID(main, ^(int pid) {
-          // Une notification pendant la lecture peut concerner un autre
-          // onglet. La prochaine requête prendra un instantané complet.
+          // An update during a read can belong to a different tab. Request a fresh snapshot.
           if (request != revision || emitScheduled) return;
           publish(info, playing, client, pid);
         });
@@ -207,8 +185,7 @@ static void emit(void) {
   });
 }
 
-// MediaRemote envoie des rafales de notifications à chaque changement de piste
-// (infos, puis pochette, puis état de lecture). On les fusionne en un message.
+// Coalesce the burst of title, artwork, and playback notifications on a track change.
 static void scheduleEmit(void) {
   if (emitScheduled) return;
   emitScheduled = YES;
@@ -235,8 +212,8 @@ static void performCommand(NSString *line) {
 }
 
 static void handleCommand(NSString *line) {
-  // La commande système vise le lecteur actif. Pendant la grâce de fermeture
-  // ou un changement d'onglet, ce lecteur peut différer de celui du panneau.
+  // The system targets the active player. During a tab switch or dismissal delay, that player may
+  // differ from the one on screen.
   NSRange separator = [line rangeOfString:@" "];
   if (separator.location == NSNotFound) return;
   int target = [line substringToIndex:separator.location].intValue;
@@ -246,7 +223,7 @@ static void handleCommand(NSString *line) {
     if (active == target && !pendingIdle && [lastSent[@"clientPID"] intValue] == target) {
       performCommand(command);
     }
-    // Certains lecteurs n'envoient aucune notification après un clic.
+    // Some players send no notification after a command.
     scheduleEmit();
   });
 }
@@ -259,8 +236,7 @@ static void listenForCommands(void) {
   dispatch_source_set_event_handler(source, ^{
     char buffer[1024];
     ssize_t count = read(STDIN_FILENO, buffer, sizeof buffer);
-    // Fin de stdin : l'app a quitté (ou planté). Le pont s'arrête avec elle
-    // pour ne jamais laisser de process orphelin.
+    // EOF on stdin means the app exited or crashed. Exit with it to avoid an orphan process.
     if (count <= 0) exit(0);
     [pending appendBytes:buffer length:(NSUInteger)count];
     while (YES) {
@@ -277,8 +253,7 @@ static void listenForCommands(void) {
   dispatch_resume(source);
 }
 
-// Point d'entrée, installé comme XSUB par le lanceur perl. Ne retourne jamais :
-// perl ne sert que de process hôte.
+// The Perl launcher installs this entry point as an XSUB. It never returns.
 void notchord_bridge_main(void) {
   @autoreleasepool {
     void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
@@ -287,17 +262,17 @@ void notchord_bridge_main(void) {
     getIsPlaying = lib ? dlsym(lib, "MRMediaRemoteGetNowPlayingApplicationIsPlaying") : NULL;
     getClient = lib ? dlsym(lib, "MRMediaRemoteGetNowPlayingClient") : NULL;
     getPID = lib ? dlsym(lib, "MRMediaRemoteGetNowPlayingApplicationPID") : NULL;
-    // Fonction privée de libsystem, facultative : sans elle on garde le PID brut.
+    // This private libsystem function is optional. Fall back to the original process ID.
     responsiblePID = dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
     clientBundleID = lib ? dlsym(lib, "MRNowPlayingClientGetBundleIdentifier") : NULL;
     clientParentBundleID = lib ? dlsym(lib, "MRNowPlayingClientGetParentAppBundleIdentifier") : NULL;
     sendCommand = lib ? dlsym(lib, "MRMediaRemoteSendCommand") : NULL;
     setElapsed = lib ? dlsym(lib, "MRMediaRemoteSetElapsedTime") : NULL;
 
-    // clientParentBundleID est facultatif (seul le clic « ouvrir l'app » en
-    // dépend pour les sources web) ; le reste est indispensable.
+    // Only opening the browser needs clientParentBundleID. All other symbols checked below are
+    // required.
     if (!registerForNotifications || !getInfo || !getIsPlaying || !getClient || !getPID || !clientBundleID || !sendCommand || !setElapsed) {
-      writeLine(@{@"type" : @"failure", @"reason" : @"MediaRemote indisponible sur cette version de macOS"});
+      writeLine(@{@"type" : @"failure", @"reason" : @"MediaRemote is unavailable on this version of macOS"});
       exit(2);
     }
 

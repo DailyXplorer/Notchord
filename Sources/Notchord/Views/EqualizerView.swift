@@ -2,16 +2,12 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// Les barres animées qui signalent la lecture.
+/// Animated bars indicate playback.
 ///
-/// C'est la seule animation continue de l'app, donc celle qui décide de sa
-/// consommation. Elle est confiée à Core Animation : une fois les animations
-/// posées sur les calques, c'est le serveur de rendu du système qui les joue.
-/// Le process de l'app n'est réveillé à aucune image, contrairement à une
-/// animation SwiftUI ou à un `TimelineView`.
+/// Core Animation runs the only continuous animation in the render server. The app does not need to
+/// wake up for every frame.
 ///
-/// Les barres sont décoratives : elles ne suivent pas le signal audio, ce qui
-/// demanderait de capter le son du système en permanence.
+/// The bars are decorative. They require no access to system audio.
 struct EqualizerView: NSViewRepresentable {
   var isAnimating: Bool
   var tint: Color
@@ -25,10 +21,9 @@ struct EqualizerView: NSViewRepresentable {
 
 final class EqualizerLayerView: NSView {
   private static let barCount = 4
-  /// Hauteur relative d'une barre au repos (en pause).
+  /// Relative height of each bar while paused.
   private static let restingScale: CGFloat = 0.28
-  /// Une période par barre : désaccordées, elles ne retombent jamais ensemble
-  /// et le mouvement ne paraît pas mécanique.
+  /// Different periods keep the bars from moving in lockstep.
   private static let periods: [CFTimeInterval] = [0.94, 0.72, 1.08, 0.83]
   private static let animationKey = "bounce"
 
@@ -39,7 +34,7 @@ final class EqualizerLayerView: NSView {
     super.init(frame: frame)
     wantsLayer = true
     for bar in bars {
-      // Ancrage en bas : la barre grandit vers le haut.
+      // Anchor each bar at the bottom so it grows upward.
       bar.anchorPoint = CGPoint(x: 0.5, y: 0)
       bar.transform = CATransform3DMakeScale(1, Self.restingScale, 1)
       layer?.addSublayer(bar)
@@ -47,7 +42,7 @@ final class EqualizerLayerView: NSView {
   }
 
   @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) n'est pas utilisé") }
+  required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
   func update(isAnimating: Bool, color: NSColor) {
     CATransaction.begin()
@@ -62,7 +57,7 @@ final class EqualizerLayerView: NSView {
   override func layout() {
     super.layout()
     let count = CGFloat(Self.barCount)
-    // Barres et intervalles de même largeur.
+    // Give bars and gaps equal widths.
     let barWidth = (bounds.width / (2 * count - 1)).rounded(.down)
     let spacing = count > 1 ? (bounds.width - barWidth * count) / (count - 1) : 0
     CATransaction.begin()
@@ -75,8 +70,8 @@ final class EqualizerLayerView: NSView {
     CATransaction.commit()
   }
 
-  // Core Animation retire les animations d'un calque qui quitte l'écran : on
-  // les repose quand la vue revient dans une fenêtre.
+  // Core Animation can remove animations when a layer goes offscreen. Restore them when the view
+  // returns to a window.
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     applyAnimations()
@@ -93,8 +88,7 @@ final class EqualizerLayerView: NSView {
       animation.duration = Self.periods[index % Self.periods.count]
       animation.repeatCount = .infinity
       animation.isRemovedOnCompletion = false
-      // 30 images par seconde suffisent à des barres de 14 points ; sur un
-      // écran 120 Hz, cela divise par quatre le travail du compositeur.
+      // At 14 points tall, the bars need only 30 frames per second, even on a 120 Hz display.
       animation.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
       bar.add(animation, forKey: Self.animationKey)
     }

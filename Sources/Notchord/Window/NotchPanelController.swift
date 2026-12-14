@@ -2,13 +2,12 @@ import AppKit
 import NotchordCore
 import SwiftUI
 
-/// Fenêtre de l'encoche : sans bordure, au-dessus de la barre de menus, sur
-/// tous les bureaux, et qui ne prend jamais le focus.
+/// A borderless panel stays above the menu bar on every Space without taking focus.
 private final class NotchPanel: NSPanel {
   init() {
     super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     isFloatingPanel = true
-    // Au-dessus de la barre de menus, sinon elle recouvrirait l'aile.
+    // The menu bar would otherwise obscure the sides of the panel.
     level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
     collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     isOpaque = false
@@ -20,27 +19,23 @@ private final class NotchPanel: NSPanel {
     animationBehavior = .none
   }
 
-  // Cliquer un bouton de l'encoche ne doit pas retirer le focus à l'app en
-  // cours d'utilisation.
+  // Clicking a control must leave the current app in focus.
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 }
 
-/// Vue hôte : relaie l'entrée et la sortie du curseur au modèle, et ouvre le
-/// menu de l'app au clic droit.
+/// Forward pointer events to the model and open the menu on right-click.
 final class NotchHostingView: NSHostingView<NotchView> {
   var onHover: ((Bool) -> Void)?
-  /// Menu de l'app. L'encoche est le seul endroit où Notchord est visible :
-  /// c'est donc là qu'on le trouve.
+  /// The notch is the only visible place to open the app menu.
   var contextMenu: NSMenu?
   private var trackingArea: NSTrackingArea?
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let trackingArea { removeTrackingArea(trackingArea) }
-    // `activeAlways` : l'app n'est jamais active, la fenêtre jamais clé.
-    // `inVisibleRect` : la zone est la partie de la vue que montre la fenêtre,
-    // donc la forme courante, et elle suit seule ses changements de taille.
+    // Use activeAlways because the panel never becomes key. With inVisibleRect, tracking follows
+    // the visible part of the view as the window changes size.
     let area = NSTrackingArea(
       rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
     addTrackingArea(area)
@@ -55,22 +50,17 @@ final class NotchHostingView: NSHostingView<NotchView> {
     NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
   }
 
-  // Le premier clic agit tout de suite, bien que la fenêtre ne soit pas clé.
+  // A single click must work even when the window is inactive.
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Place et dimensionne la fenêtre selon la forme de l'encoche.
+/// Position and size the window to match the panel.
 ///
-/// La fenêtre a toujours la taille de la forme dessinée, jamais plus : une
-/// fenêtre transparente plus grande intercepterait les clics destinés à la
-/// barre de menus et aux apps situées dessous. Hors de l'écran quand il n'y a
-/// rien à montrer, elle ne coûte alors plus rien au compositeur.
+/// A larger transparent window would intercept clicks meant for the menu bar or other apps. Remove
+/// it from the screen when idle to avoid compositing an empty panel.
 ///
-/// La vue SwiftUI, elle, garde une taille et une position d'écran fixes (la
-/// zone `NotchLayout.canvas`) : la fenêtre n'en découvre qu'une partie. Si la
-/// vue suivait la taille de la fenêtre, SwiftUI animerait ce redimensionnement
-/// avec le changement de forme, et la forme glisserait de côté à chaque
-/// déploiement.
+/// The window reveals part of a fixed SwiftUI canvas. Resizing the view with the window would
+/// animate both changes and slide the notch sideways.
 @MainActor
 final class NotchPanelController {
   private let model: NotchModel
@@ -81,8 +71,7 @@ final class NotchPanelController {
   private var settleWork: DispatchWorkItem?
   private var screenObserver: NSObjectProtocol?
 
-  /// Temps laissé à l'animation de forme avant de rétrécir la fenêtre. Plus
-  /// long que les ressorts de `NotchModel`.
+  /// Wait for the springs in NotchModel to settle before shrinking the window.
   private static let settleDelay: TimeInterval = 0.7
 
   init(model: NotchModel, contextMenu: NSMenu) {
@@ -99,16 +88,14 @@ final class NotchPanelController {
     rebuild()
   }
 
-  /// Point d'écran juste sous l'encoche, où ouvrir le menu quand la forme
-  /// n'est pas affichée.
+  /// Anchor the menu just below the notch even when the panel is hidden.
   var menuAnchor: CGPoint? {
     guard let screen else { return nil }
     let notch = screen.screenRect(screen.layout.rect(for: .hidden))
     return CGPoint(x: notch.minX, y: notch.minY - 4)
   }
 
-  /// (Re)construit le contenu pour l'écran courant : au lancement, puis à
-  /// chaque changement d'écran (branchement, résolution, capot).
+  /// Rebuild for the current display at launch and after a display, resolution, or lid change.
   private func rebuild() {
     settleWork?.cancel()
     guard let screen = NotchScreen.current() else {
@@ -117,8 +104,7 @@ final class NotchPanelController {
     }
     self.screen = screen
     let hostingView = NotchHostingView(rootView: NotchView(model: model, layout: screen.layout))
-    // La taille de la vue est fixée ici, pas déduite de son contenu ni de la
-    // fenêtre.
+    // Keep the canvas size independent of the window and its contents.
     hostingView.sizingOptions = []
     hostingView.autoresizingMask = []
     hostingView.onHover = { [weak model] in model?.hoverChanged($0) }
@@ -134,8 +120,7 @@ final class NotchPanelController {
     guard let screen else { return }
     settleWork?.cancel()
     if presentation != .hidden { panel.orderFrontRegardless() }
-    // Pendant l'animation, la fenêtre couvre les deux formes : elle grandit
-    // avant un déploiement, et ne rétrécit qu'une fois le repli terminé.
+    // Cover both shapes during the transition. Grow before expanding and shrink after collapsing.
     setPanelFrame(panel.frame.union(screen.screenRect(screen.layout.rect(for: presentation))), on: screen)
     let work = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated { self?.settle(on: presentation) }
@@ -147,13 +132,12 @@ final class NotchPanelController {
   private func settle(on presentation: NotchPresentation) {
     guard let screen else { return }
     if presentation == .hidden { panel.orderOut(nil) }
-    // Cadre de repos, même cachée : la prochaine apparition repart de la
-    // taille de l'encoche.
+    // Keep the idle frame even when hidden so the next animation starts at the physical notch.
     setPanelFrame(screen.screenRect(screen.layout.rect(for: presentation)), on: screen)
     if presentation != .hidden { panel.orderFrontRegardless() }
   }
 
-  /// Change le cadre de la fenêtre en gardant la vue immobile à l'écran.
+  /// Change the window frame without moving the view on screen.
   private func setPanelFrame(_ frame: CGRect, on screen: NotchScreen) {
     let canvas = screen.screenRect(screen.layout.canvas)
     panel.setFrame(frame, display: false)
