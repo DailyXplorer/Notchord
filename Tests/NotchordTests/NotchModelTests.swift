@@ -1,0 +1,91 @@
+import AppKit
+import NotchordCore
+import Testing
+
+@testable import Notchord
+
+@MainActor
+struct NotchModelTests {
+  private func track(_ title: String, source: Int32 = 42, artwork: String? = nil) -> NowPlaying {
+    NowPlaying(
+      track: Track(title: title, sourcePID: source),
+      clock: PlaybackClock(elapsed: 12, measuredAt: Date(), rate: 1, duration: 200),
+      isPlaying: true, artworkID: artwork)
+  }
+
+  private func picture() throws -> Data {
+    let image = NSImage(size: CGSize(width: 8, height: 8), flipped: false) { rect in
+      NSColor.red.setFill()
+      rect.fill()
+      return true
+    }
+    return try #require(image.tiffRepresentation)
+  }
+
+  @Test func coverBelongsToTheDisplayedTrack() throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A", artwork: "red"), artwork: try picture()))
+    #expect(model.artwork?.id == "red")
+    model.handle(.nowPlaying(track("A"), artwork: nil))
+    #expect(model.artwork?.id == "red")
+    model.handle(.nowPlaying(track("B"), artwork: nil))
+    model.handle(.nowPlaying(track("B"), artwork: nil))
+    #expect(model.artwork == nil)
+    model.handle(.nowPlaying(track("B", artwork: "new"), artwork: try picture()))
+    #expect(model.artwork?.id == "new")
+    model.handle(.nowPlaying(track("B", source: 43), artwork: nil))
+    #expect(model.artwork == nil)
+  }
+
+  @Test func aMissingOrCorruptNewImageNeverShowsTheOldOne() throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A", artwork: "red"), artwork: try picture()))
+    model.handle(.nowPlaying(track("B", artwork: "other"), artwork: Data([1])))
+    #expect(model.artwork == nil)
+    model.handle(.nowPlaying(track("B", artwork: "other"), artwork: try picture()))
+    #expect(model.artwork?.id == "other")
+  }
+
+  @Test func pausingAnAdvancingWebPlayerDoesNotRestartIt() {
+    let model = NotchModel()
+    var sent: [PlayerCommand] = []
+    model.sendCommand = { sent.append($0) }
+    var web = track("A")
+    web.isPlaying = false
+    web.clock.rate = 0
+    for _ in 0..<4 {
+      model.handle(.nowPlaying(web, artwork: nil))
+      web.clock.elapsed += 0.5
+      web.clock.measuredAt.addTimeInterval(0.5)
+    }
+    #expect(model.state.nowPlaying?.isPlaying == true)
+    model.togglePlayPause()
+    #expect(sent == [.pause])
+    // La réponse de pause inclut la dernière demi-seconde de lecture.
+    model.handle(.nowPlaying(web, artwork: nil))
+    #expect(model.state.nowPlaying?.isPlaying == false)
+    model.togglePlayPause()
+    #expect(sent == [.pause, .play])
+  }
+
+  @Test func aPendingHoverCannotExpandANewSession() async throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A"), artwork: nil))
+    model.hoverChanged(true)
+    model.handle(.idle)
+    model.handle(.nowPlaying(track("B"), artwork: nil))
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(model.presentation == .compact)
+  }
+
+  @Test func losingTheBridgeClearsTheOpenPanel() async throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A"), artwork: nil))
+    model.hoverChanged(true)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(model.presentation == .expanded)
+    model.handle(.failure("Déconnexion"))
+    model.handle(.nowPlaying(track("B"), artwork: nil))
+    #expect(model.presentation == .compact)
+  }
+}

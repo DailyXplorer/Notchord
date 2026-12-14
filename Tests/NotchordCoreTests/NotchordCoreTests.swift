@@ -1,0 +1,305 @@
+import Foundation
+import Testing
+
+@testable import NotchordCore
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func playing(_ isPlaying: Bool = true) -> NowPlaying {
+  NowPlaying(
+    track: Track(title: "Titre"),
+    clock: PlaybackClock(elapsed: 10, measuredAt: t0, rate: isPlaying ? 1 : 0, duration: 200),
+    isPlaying: isPlaying
+  )
+}
+
+@Suite struct PlaybackClockTests {
+  @Test func advancesWhilePlaying() {
+    let clock = PlaybackClock(elapsed: 10, measuredAt: t0, rate: 1, duration: 200)
+    #expect(clock.position(at: t0.addingTimeInterval(30)) == 40)
+    #expect(clock.progress(at: t0.addingTimeInterval(30)) == 0.2)
+  }
+
+  @Test func staysStillWhilePaused() {
+    let clock = PlaybackClock(elapsed: 10, measuredAt: t0, rate: 0, duration: 200)
+    #expect(clock.position(at: t0.addingTimeInterval(3600)) == 10)
+  }
+
+  @Test func neverRunsPastTheEnd() {
+    let clock = PlaybackClock(elapsed: 190, measuredAt: t0, rate: 1, duration: 200)
+    #expect(clock.position(at: t0.addingTimeInterval(60)) == 200)
+    #expect(clock.progress(at: t0.addingTimeInterval(60)) == 1)
+  }
+
+  @Test func hasNoProgressWithoutDuration() {
+    let clock = PlaybackClock(elapsed: 5, measuredAt: t0, rate: 1, duration: nil)
+    #expect(clock.progress(at: t0) == nil)
+    #expect(clock.position(at: t0.addingTimeInterval(10)) == 15)
+  }
+
+  @Test func seekRestartsFromTheNewPosition() {
+    let clock = PlaybackClock(elapsed: 10, measuredAt: t0, rate: 1, duration: 200)
+    let later = t0.addingTimeInterval(20)
+    let sought = clock.seeking(to: 120, at: later)
+    #expect(sought.position(at: later) == 120)
+    #expect(sought.position(at: later.addingTimeInterval(5)) == 125)
+    #expect(clock.seeking(to: 999, at: later).position(at: later) == 200)
+  }
+}
+
+@Suite struct BridgeEventTests {
+  private func decode(_ json: String) throws -> BridgeEvent {
+    try BridgeEvent.decode(line: Data(json.utf8), receivedAt: t0)
+  }
+
+  @Test func decodesAPlayingTrackWithArtwork() throws {
+    let artwork = Data([1, 2, 3, 4])
+    let event = try decode(
+      """
+      {"type":"nowPlaying","title":"Song","artist":"Band","album":"LP","duration":180,"elapsed":12.5,\
+      "rate":1,"timestamp":1800000100,"playing":true,"bundleID":"com.apple.Music","pid":4242,\
+      "artworkID":"abc","artwork":"\(artwork.base64EncodedString())"}
+      """)
+    let expected = NowPlaying(
+      track: Track(title: "Song", artist: "Band", album: "LP", sourceBundleID: "com.apple.Music", sourcePID: 4242),
+      clock: PlaybackClock(elapsed: 12.5, measuredAt: t0.addingTimeInterval(100), rate: 1, duration: 180),
+      isPlaying: true,
+      artworkID: "abc"
+    )
+    #expect(event == .nowPlaying(expected, artwork: artwork))
+  }
+
+  @Test func pausedTrackHasAFrozenClockWhateverTheReportedRate() throws {
+    let event = try decode(#"{"type":"nowPlaying","title":"Song","rate":1,"elapsed":30,"playing":false}"#)
+    guard case .nowPlaying(let nowPlaying, let artwork) = event else {
+      Issue.record("évènement inattendu : \(event)")
+      return
+    }
+    #expect(artwork == nil)
+    #expect(nowPlaying.clock.rate == 0)
+    #expect(nowPlaying.clock.position(at: t0.addingTimeInterval(60)) == 30)
+  }
+
+  @Test func playingTrackWithoutRateAdvancesAtNormalSpeed() throws {
+    let event = try decode(#"{"type":"nowPlaying","title":"Song","rate":0,"playing":true,"duration":null}"#)
+    guard case .nowPlaying(let nowPlaying, _) = event else {
+      Issue.record("évènement inattendu : \(event)")
+      return
+    }
+    #expect(nowPlaying.clock.rate == 1)
+    // Sans horodatage du lecteur, la mesure est datée de sa réception.
+    #expect(nowPlaying.clock.measuredAt == t0)
+    #expect(nowPlaying.clock.duration == nil)
+  }
+
+  @Test func separateWebProcessesCannotShareTheSamePlaybackHistory() throws {
+    let first = try decode(#"{"type":"nowPlaying","title":"A","pid":42,"clientPID":11,"elapsed":1,"timestamp":100}"#)
+    let second = try decode(#"{"type":"nowPlaying","title":"A","pid":42,"clientPID":12,"elapsed":2,"timestamp":101}"#)
+    guard case .nowPlaying(let a, _) = first, case .nowPlaying(let b, _) = second else {
+      Issue.record("Deux médias attendus")
+      return
+    }
+    var detector = PlaybackDetector()
+    _ = detector.resolve(a)
+    #expect(!detector.resolve(b).isPlaying)
+  }
+
+  @Test func decodesIdleAndFailure() throws {
+    #expect(try decode(#"{"type":"idle"}"#) == .idle)
+    #expect(try decode(#"{"type":"failure","reason":"x"}"#) == .failure("x"))
+  }
+
+  @Test func rejectsWhatItDoesNotUnderstand() {
+    #expect(throws: BridgeEvent.DecodingError.malformed) { try decode("pas du json") }
+    #expect(throws: BridgeEvent.DecodingError.malformed) { try decode(#"{"type":"nowPlaying"}"#) }
+    #expect(throws: BridgeEvent.DecodingError.unknownType("autre")) { try decode(#"{"type":"autre"}"#) }
+  }
+}
+
+@Suite struct LineBufferTests {
+  @Test func reassemblesLinesSplitAcrossChunks() {
+    var buffer = LineBuffer()
+    #expect(buffer.append(Data("{\"a\":".utf8)).isEmpty)
+    #expect(buffer.append(Data("1}\n{\"b\":2}\n{\"c\"".utf8)) == [Data("{\"a\":1}".utf8), Data("{\"b\":2}".utf8)])
+    #expect(buffer.append(Data(":3}\n\n".utf8)) == [Data("{\"c\":3}".utf8)])
+  }
+}
+
+@Suite struct NotchStateTests {
+  @Test func isHiddenWithoutMedia() {
+    var state = NotchState()
+    #expect(state.presentation == .hidden)
+    state.isHovering = true
+    #expect(state.presentation == .hidden)
+  }
+
+  @Test func showsCompactThenExpandsOnHover() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    #expect(state.presentation == .compact)
+    state.isHovering = true
+    #expect(state.presentation == .expanded)
+  }
+
+  @Test func pausedTrackHidesOnceTheGraceExpires() {
+    var state = NotchState()
+    state.update(nowPlaying: playing(false))
+    #expect(state.presentation == .compact)
+    #expect(state.awaitsPauseGrace)
+    state.expirePauseGrace()
+    #expect(state.presentation == .hidden)
+    #expect(!state.awaitsPauseGrace)
+  }
+
+  @Test func staysOpenUnderTheCursorEvenAfterTheGrace() {
+    var state = NotchState()
+    state.update(nowPlaying: playing(false))
+    state.isHovering = true
+    state.expirePauseGrace()
+    #expect(state.presentation == .expanded)
+    state.isHovering = false
+    #expect(state.presentation == .hidden)
+  }
+
+  @Test func resumingPlaybackBringsItBack() {
+    var state = NotchState()
+    state.update(nowPlaying: playing(false))
+    state.expirePauseGrace()
+    state.update(nowPlaying: playing(true))
+    #expect(state.presentation == .compact)
+    // Une nouvelle pause repart sur un délai de grâce complet.
+    state.update(nowPlaying: playing(false))
+    #expect(state.presentation == .compact)
+  }
+
+  @Test func aNewPausedTrackHasItsOwnGracePeriod() {
+    var state = NotchState()
+    state.update(nowPlaying: playing(false))
+    state.expirePauseGrace()
+    var next = playing(false)
+    next.track.title = "Autre"
+    state.update(nowPlaying: next)
+    #expect(state.presentation == .compact)
+  }
+
+  @Test func graceDoesNotExpireWhilePlaying() {
+    var state = NotchState()
+    state.update(nowPlaying: playing(true))
+    state.expirePauseGrace()
+    #expect(state.presentation == .compact)
+  }
+}
+
+@Suite struct PlaybackDetectorTests {
+  private let start = Date(timeIntervalSince1970: 1_000_000)
+
+  private func report(playing: Bool, elapsed: TimeInterval, at offset: TimeInterval, title: String = "Titre") -> NowPlaying {
+    NowPlaying(
+      track: Track(title: title),
+      clock: PlaybackClock(elapsed: elapsed, measuredAt: start.addingTimeInterval(offset), rate: playing ? 1 : 0, duration: 200),
+      isPlaying: playing)
+  }
+
+  /// Séquence relevée sur un lecteur web réel pendant que le son sortait :
+  /// (annoncé en lecture, position, instant).
+  private let observed: [(Bool, TimeInterval, TimeInterval)] = [
+    (true, 13.387, 0.000), (false, 13.515, 0.128), (false, 13.535, 0.149), (false, 14.058, 0.752),
+    (false, 14.560, 1.254), (true, 14.812, 1.523), (false, 15.316, 2.011), (true, 15.316, 2.011),
+    (false, 15.396, 2.163), (false, 15.515, 2.507), (false, 15.848, 2.892), (true, 16.098, 3.327),
+  ]
+
+  @Test func playerThatAdvancesWhileClaimingPauseIsPlaying() {
+    var detector = PlaybackDetector()
+    let resolved = observed.map { detector.resolve(report(playing: $0.0, elapsed: $0.1, at: $0.2)).isPlaying }
+    // Même les premières annonces contradictoires continuent d'avancer
+    // au rythme de la lecture que le navigateur vient de confirmer.
+    #expect(resolved.allSatisfy { $0 })
+  }
+
+  @Test func inferredPlaybackRunsTheClock() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
+    let resolved = detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5))
+    #expect(resolved.isPlaying)
+    #expect(resolved.clock.rate == 1)
+    #expect(detector.isInferringPlayback)
+  }
+
+  @Test func realPauseIsShownAtOnce() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: true, elapsed: 10, at: 0))
+    // La position a avancé depuis l'annonce « en lecture », ce qui est normal.
+    #expect(!detector.resolve(report(playing: false, elapsed: 14, at: 4)).isPlaying)
+    // Le lecteur répète sa pause sans bouger.
+    #expect(!detector.resolve(report(playing: false, elapsed: 14, at: 4.6)).isPlaying)
+    #expect(!detector.isInferringPlayback)
+  }
+
+  @Test func aQuickPauseAtTheSamePositionIsNotMotion() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: true, elapsed: 10, at: 0))
+    #expect(!detector.resolve(report(playing: false, elapsed: 10, at: 0.12)).isPlaying)
+  }
+
+  @Test func pausesFarApartAreNotCompared() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
+    _ = detector.resolve(report(playing: true, elapsed: 10, at: 1))
+    // 30 s de lecture plus tard : l'écart colle au temps réel, mais l'ancienne
+    // pause est hors fenêtre.
+    #expect(!detector.resolve(report(playing: false, elapsed: 40, at: 31)).isPlaying)
+  }
+
+  @Test func anotherTrackStartsFromScratch() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
+    #expect(!detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5, title: "Autre")).isPlaying)
+  }
+
+  @Test func changingPlayersEvenBrieflyInvalidatesOldPositions() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
+    _ = detector.resolve(report(playing: true, elapsed: 3, at: 0.2, title: "Autre"))
+    #expect(!detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5)).isPlaying)
+  }
+
+  @Test func aStationaryPlayerStopsEvenAfterAdvancing() {
+    var detector = PlaybackDetector()
+    for i in 0...4 {
+      _ = detector.resolve(report(playing: false, elapsed: 10 + Double(i) / 2, at: Double(i) / 2))
+    }
+    #expect(detector.isInferringPlayback)
+    #expect(!detector.resolve(report(playing: false, elapsed: 12, at: 2.5)).isPlaying)
+  }
+
+  @Test func incompleteSourceMetadataDoesNotInterruptProgress() {
+    var detector = PlaybackDetector()
+    var first = report(playing: false, elapsed: 10, at: 0)
+    first.track.sourcePID = 42
+    _ = detector.resolve(first)
+    var second = report(playing: false, elapsed: 10.5, at: 0.5)
+    second.track.sourcePID = 42
+    second.track.sourceBundleID = "com.example.browser"
+    #expect(detector.resolve(second).isPlaying)
+  }
+
+  @Test func inferenceExpiresIntoAPausedTrack() {
+    var detector = PlaybackDetector()
+    _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
+    let playing = detector.resolve(report(playing: false, elapsed: 10.5, at: 0.5))
+    let paused = detector.expireInference(of: playing, at: start.addingTimeInterval(2.5))
+    #expect(!paused.isPlaying)
+    #expect(paused.clock.position(at: start.addingTimeInterval(60)) == 10.5)
+    #expect(!detector.isInferringPlayback)
+  }
+}
+
+@Suite struct PlayerCommandTests {
+  @Test func wireLines() {
+    #expect(PlayerCommand.play.wireLine == "play")
+    #expect(PlayerCommand.pause.wireLine == "pause")
+    #expect(PlayerCommand.next.wireLine == "next")
+    #expect(PlayerCommand.previous.wireLine == "previous")
+    #expect(PlayerCommand.seek(12.5).wireLine == "seek 12.500")
+  }
+}
