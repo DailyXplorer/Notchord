@@ -37,7 +37,7 @@ private let captureOutput = ProcessInfo.processInfo.environment["NOTCHORD_CAPTUR
       model.handle(
         .nowPlaying(
           NowPlaying(
-            track: Track(title: title, artist: "Jane Doe", album: "Album"),
+            track: Track(title: title, artist: "Jane Doe", album: "Album", sourceBundleID: "com.apple.Music"),
             clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
             isPlaying: true),
           artwork: nil))

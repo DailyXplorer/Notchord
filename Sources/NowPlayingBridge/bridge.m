@@ -154,6 +154,7 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   NSData *artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
   NSString *artworkBase64 = nil;
   BOOL sameItem = [lastSent[@"clientPID"] isEqual:message[@"clientPID"]]
+      && [lastSent[@"bundleID"] isEqual:message[@"bundleID"]]
       && [lastSent[@"pid"] isEqual:message[@"pid"]]
       && [lastSent[@"title"] isEqual:title]
       && [lastSent[@"artist"] isEqual:message[@"artist"]]

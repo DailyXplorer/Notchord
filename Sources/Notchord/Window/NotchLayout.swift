@@ -58,7 +58,7 @@ struct NotchLayout: Equatable {
 }
 
 /// The display and its notch geometry.
-struct NotchScreen {
+struct NotchScreen: Equatable {
   let frame: CGRect
   let layout: NotchLayout
 

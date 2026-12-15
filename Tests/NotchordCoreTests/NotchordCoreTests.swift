@@ -143,6 +143,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
 
   @Test func pausedTrackHidesOnceTheGraceExpires() {
     var state = NotchState()
+    state.update(nowPlaying: playing())
     state.update(nowPlaying: playing(false))
     #expect(state.presentation == .compact)
     #expect(state.awaitsPauseGrace)
@@ -151,18 +152,24 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(!state.awaitsPauseGrace)
   }
 
-  @Test func staysOpenUnderTheCursorEvenAfterTheGrace() {
+  @Test func aPausedTrackExpiresEvenUnderTheCursor() {
     var state = NotchState()
+    state.update(nowPlaying: playing())
     state.update(nowPlaying: playing(false))
     state.isHovering = true
-    state.expirePauseGrace()
     #expect(state.presentation == .expanded)
-    state.isHovering = false
+    state.expirePauseGrace()
     #expect(state.presentation == .hidden)
+    #expect(!state.isHovering)
+    state.update(nowPlaying: playing(false))
+    #expect(state.presentation == .hidden)
+    state.update(nowPlaying: playing())
+    #expect(state.presentation == .compact)
   }
 
   @Test func resumingPlaybackBringsItBack() {
     var state = NotchState()
+    state.update(nowPlaying: playing())
     state.update(nowPlaying: playing(false))
     state.expirePauseGrace()
     state.update(nowPlaying: playing(true))
@@ -172,14 +179,15 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(state.presentation == .compact)
   }
 
-  @Test func aNewPausedTrackHasItsOwnGracePeriod() {
+  @Test func anUnplayedTrackCannotStartAPauseGracePeriod() {
     var state = NotchState()
     state.update(nowPlaying: playing(false))
-    state.expirePauseGrace()
+    #expect(state.presentation == .hidden)
     var next = playing(false)
     next.track.title = "Other"
     state.update(nowPlaying: next)
-    #expect(state.presentation == .compact)
+    #expect(state.presentation == .hidden)
+    #expect(!state.awaitsPauseGrace)
   }
 
   @Test func graceDoesNotExpireWhilePlaying() {

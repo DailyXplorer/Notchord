@@ -12,6 +12,83 @@ import Testing
 @Suite(.serialized) struct NotchInteractionTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
+  private func makeOverlay(model: NotchModel) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
+    let app = NSApplication.shared
+    let existing = Set(app.windows.map(ObjectIdentifier.init))
+    let controller = NotchPanelController(model: model, contextMenu: NSMenu())
+    let panel = try #require(app.windows.first { !existing.contains(ObjectIdentifier($0))
+      && $0.contentView?.subviews.first is NotchHostingView })
+    panel.ignoresMouseEvents = true
+    let host = try #require(panel.contentView?.subviews.first as? NotchHostingView)
+    return (controller, panel, host)
+  }
+
+  @Test func unchangedDisplayKeepsTheSameCanvasBetweenSpaces() async throws {
+    let (controller, panel, canvas) = try makeOverlay(model: NotchModel())
+    defer { withExtendedLifetime(controller) { panel.orderOut(nil) } }
+    // Keep an empty panel at the physical notch so WindowServer can report its actual visibility.
+    panel.contentView?.isHidden = true
+    panel.orderFrontRegardless()
+    let frame = panel.frame
+    NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+    #expect(panel.contentView?.subviews.first === canvas)
+    #expect(panel.isVisible)
+    #expect(panel.frame == frame)
+    #expect(panel.collectionBehavior.contains([
+      .canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary,
+    ]))
+    #expect(!panel.canBecomeKey && !panel.canBecomeMain)
+
+    // A window on all user desktops can still slide away. Check that the compositor shows it
+    // independently of the active desktop, including after playback stops and starts again.
+    for _ in 0..<2 {
+      panel.orderFrontRegardless()
+      try await Task.sleep(for: .milliseconds(150))
+      let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(panel.windowNumber))
+        as? [[String: Any]]
+      #expect(info?.first?[kCGWindowIsOnscreen as String] as? Bool == true)
+      #expect(!panel.isOnActiveSpace)
+      panel.orderOut(nil)
+    }
+  }
+
+  @Test func resizingTheOverlayKeepsTheBarsMovingWithoutControllingPlayback() async throws {
+    let model = NotchModel()
+    let sent = SentCommands()
+    model.sendCommand = { sent.commands.append($0) }
+    let (controller, panel, host) = try makeOverlay(model: model)
+    defer { withExtendedLifetime(controller) { panel.orderOut(nil) } }
+    // Keep Core Animation rendering the actual panel without covering the user's controls.
+    panel.alphaValue = 0.01
+    let item = NowPlaying(
+      track: Track(title: "Track", sourceBundleID: "com.apple.Music"),
+      clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
+      isPlaying: true)
+    model.handle(.nowPlaying(item, artwork: nil))
+
+    func equalizer(in view: NSView) -> EqualizerLayerView? {
+      if let bars = view as? EqualizerLayerView { return bars }
+      for child in view.subviews {
+        if let bars = equalizer(in: child) { return bars }
+      }
+      return nil
+    }
+
+    for expanded in [false, true, false] {
+      host.onHover?(expanded)
+      try await Task.sleep(for: .seconds(1))
+      #expect(model.presentation == (expanded ? .expanded : .compact))
+      let bars = try #require(equalizer(in: host)?.layer?.sublayers)
+      // Check the rendered heights. An installed animation can still be frozen.
+      let before = bars.compactMap { $0.presentation()?.transform.m22 }
+      try await Task.sleep(for: .milliseconds(140))
+      let after = bars.compactMap { $0.presentation()?.transform.m22 }
+      #expect(!before.isEmpty && !after.isEmpty && before != after)
+      #expect(model.state.nowPlaying?.isPlaying == true)
+      #expect(sent.commands.isEmpty)
+    }
+  }
+
   private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
     _ = NSApplication.shared
     let model = NotchModel()
@@ -20,7 +97,7 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Track", artist: "Artist"),
+          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))

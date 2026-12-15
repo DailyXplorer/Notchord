@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private var statusLine: String {
     if let failure = model.failure { return failure }
-    guard let nowPlaying = model.state.nowPlaying else { return "Nothing playing" }
+    guard model.presentation != .hidden, let nowPlaying = model.state.nowPlaying else { return "Nothing playing" }
     let track = nowPlaying.track
     return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
   }

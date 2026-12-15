@@ -89,12 +89,11 @@ final class NotchModel {
 
   func hoverChanged(_ isHovering: Bool) {
     hoverWork?.cancel()
-    guard state.nowPlaying != nil, isHovering != state.isHovering else { return }
+    guard presentation != .hidden, isHovering != state.isHovering else { return }
     let work = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
-        guard let self else { return }
+        guard let self, self.presentation != .hidden else { return }
         self.mutate { $0.isHovering = isHovering }
-        self.schedulePauseGrace()
       }
     }
     hoverWork = work
@@ -105,23 +104,23 @@ final class NotchModel {
 
   // A web player may report a pause while its position advances. A toggle could restart playback.
   func togglePlayPause() {
-    guard let current = state.nowPlaying else { return }
+    guard presentation != .hidden, let current = state.nowPlaying else { return }
     detector.reset()
     sendCommand?(current.isPlaying ? .pause : .play)
   }
 
-  func next() { sendCommand?(.next) }
-  func previous() { sendCommand?(.previous) }
+  func next() { if presentation != .hidden { sendCommand?(.next) } }
+  func previous() { if presentation != .hidden { sendCommand?(.previous) } }
 
   func seek(to position: TimeInterval) {
-    guard state.nowPlaying != nil else { return }
+    guard presentation != .hidden else { return }
     detector.reset()
     state.seek(to: position, at: Date())
     sendCommand?(.seek(position))
   }
 
   func openSourceApp() {
-    guard let track = state.nowPlaying?.track else { return }
+    guard presentation != .hidden, let track = state.nowPlaying?.track else { return }
     let running = track.sourcePID.flatMap(NSRunningApplication.init(processIdentifier:))
     let url =
       running?.bundleURL
@@ -148,8 +147,7 @@ final class NotchModel {
   }
 
   private func schedulePauseGrace() {
-    // Keep the panel open under the pointer. Restart the countdown when the pointer leaves.
-    guard state.awaitsPauseGrace, !state.isHovering else {
+    guard state.awaitsPauseGrace else {
       pauseGraceWork?.cancel()
       pauseGraceWork = nil
       return
@@ -160,6 +158,6 @@ final class NotchModel {
       MainActor.assumeIsolated { self?.mutate { $0.expirePauseGrace() } }
     }
     pauseGraceWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + NotchState.pauseGrace, execute: work)
+    DispatchQueue.main.asyncAfter(wallDeadline: .now() + NotchState.pauseGrace, execute: work)
   }
 }
