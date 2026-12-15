@@ -28,7 +28,13 @@ import Testing
     #expect(panel.contentView?.subviews.first === canvas)
     #expect(panel.isVisible)
     #expect(panel.frame == frame)
-    #expect(panel.collectionBehavior.contains([.canJoinAllSpaces, .stationary, .canJoinAllApplications]))
+    // Both desktops need the same panel, with the system driving its horizontal motion.
+    #expect(panel.collectionBehavior.contains([
+      .canJoinAllSpaces, .managed, .canJoinAllApplications, .fullScreenAuxiliary,
+    ]))
+    #expect(panel.collectionBehavior.isDisjoint(with: [.stationary, .transient]))
+    #expect((panel as? NSPanel)?.isFloatingPanel == false)
+    #expect(!panel.canBecomeKey && !panel.canBecomeMain)
   }
 
   private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {

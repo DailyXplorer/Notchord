@@ -6,10 +6,11 @@ import SwiftUI
 private final class NotchPanel: NSPanel {
   init() {
     super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-    isFloatingPanel = true
-    // Keep a single overlay above the moving menu bar throughout a Space transition.
+    // The level keeps the player above the menu bar. Let Mission Control move it with both
+    // desktops during a swipe, including when the user reverses the gesture halfway through.
+    isFloatingPanel = false
     level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
-    collectionBehavior = [.canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
+    collectionBehavior = [.canJoinAllSpaces, .managed, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false

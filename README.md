@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord follows music apps and websites you choose. The panel stays at the physical notch across desktops. On displays without a notch, it sits in the middle of the menu bar.
+Notchord follows music apps and websites you choose. When you swipe between desktops, the panel slides with each desktop and settles at the notch. On displays without a notch, it sits in the middle of the menu bar.
 
 ## Install from source
 
@@ -67,6 +67,8 @@ Notchord uses MediaRemote, a private macOS framework. Notchord runs its Objectiv
 The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone.
 
 For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. To display it, run it as an app bundle with its own identifier and add it to **Allowed Apps**. It can simulate large covers, brief session dropouts, and incorrect pause reports.
+
+To check the Spaces animation, swipe slowly between two desktops during playback. Reverse the gesture partway through, then complete a swipe in each direction. The player should move with the desktop under your fingers and reach the notch as the incoming desktop settles.
 
 To record the panel animations, quit Notchord first. The recording includes the surrounding desktop. Check the video before sharing it.
 
