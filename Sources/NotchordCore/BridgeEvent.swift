@@ -44,7 +44,8 @@ public enum BridgeEvent: Equatable, Sendable {
         album: wire.album ?? "",
         sourceBundleID: wire.bundleID,
         sourcePID: wire.pid,
-        clientPID: wire.clientPID
+        clientPID: wire.clientPID,
+        website: wire.website
       )
       let nowPlaying = NowPlaying(track: track, clock: clock, isPlaying: isPlaying, artworkID: wire.artworkID)
       return .nowPlaying(nowPlaying, artwork: wire.artwork.flatMap { Data(base64Encoded: $0) })
@@ -65,6 +66,7 @@ public enum BridgeEvent: Equatable, Sendable {
     var timestamp: Double?
     var playing: Bool?
     var bundleID: String?
+    var website: String?
     var pid: Int32?
     var clientPID: Int32?
     var artworkID: String?

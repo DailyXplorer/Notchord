@@ -8,7 +8,7 @@ import Testing
 struct NotchModelTests {
   private func track(_ title: String, source: Int32 = 42, artwork: String? = nil) -> NowPlaying {
     NowPlaying(
-      track: Track(title: title, sourcePID: source),
+      track: Track(title: title, sourceBundleID: "com.apple.Music", sourcePID: source),
       clock: PlaybackClock(elapsed: 12, measuredAt: Date(), rate: 1, duration: 200),
       isPlaying: true, artworkID: artwork)
   }
@@ -20,6 +20,30 @@ struct NotchModelTests {
       return true
     }
     return try #require(image.tiffRepresentation)
+  }
+
+  @Test func aVoiceMessageClearsPlaybackAndCannotReceiveCommands() throws {
+    let model = NotchModel()
+    var sent: [PlayerCommand] = []
+    model.sendCommand = { sent.append($0) }
+    var song = track("Song", artwork: "red")
+    song.track.sourceBundleID = "com.apple.Music"
+    model.handle(.nowPlaying(song, artwork: try picture()))
+    #expect(model.presentation == .compact)
+
+    var voice = track("Voice message", source: 43)
+    voice.track.sourceBundleID = "net.whatsapp.WhatsApp"
+    model.handle(.nowPlaying(voice, artwork: nil))
+    #expect(model.presentation == .hidden)
+    voice.isPlaying = false
+    model.handle(.nowPlaying(voice, artwork: nil))
+    #expect(model.state.nowPlaying == nil)
+    #expect(model.artwork == nil)
+    model.togglePlayPause()
+    model.next()
+    model.previous()
+    model.seek(to: 1)
+    #expect(sent.isEmpty)
   }
 
   @Test func coverBelongsToTheDisplayedTrack() throws {

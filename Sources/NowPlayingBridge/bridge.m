@@ -83,6 +83,20 @@ static id numberOrNull(id value) {
   return [value isKindOfClass:NSNumber.class] && isfinite([value doubleValue]) ? value : NSNull.null;
 }
 
+// Use only page identifiers. An artwork URL or a stream on a shared CDN says nothing about
+// which site the user is listening to. Keep paths and query strings out of the pipe.
+static NSString *website(NSDictionary *info) {
+  for (NSString *key in @[@"kMRMediaRemoteNowPlayingInfoWebpageURL",
+                          @"kMRMediaRemoteNowPlayingInfoExternalContentIdentifier"]) {
+    id value = info[key];
+    NSURL *url = [value isKindOfClass:NSURL.class] ? value :
+        [value isKindOfClass:NSString.class] ? [NSURL URLWithString:value] : nil;
+    if (([url.scheme.lowercaseString isEqual:@"https"] || [url.scheme.lowercaseString isEqual:@"http"])
+        && url.host.length) return url.host.lowercaseString;
+  }
+  return nil;
+}
+
 // Wake the app only when the state changes.
 static void sendIfChanged(NSMutableDictionary *message, NSString *artworkBase64) {
   if ([message isEqualToDictionary:lastSent]) return;
@@ -141,6 +155,7 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
     if (bundleID.length == 0) bundleID = clientBundleID(client);
   }
   message[@"bundleID"] = stringOrNull(bundleID);
+  message[@"website"] = stringOrNull(website(info));
 
   // Prefer the responsible process ID. The browser's bundle identifier can be missing just after
   // the source changes.
@@ -154,6 +169,8 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   NSData *artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
   NSString *artworkBase64 = nil;
   BOOL sameItem = [lastSent[@"clientPID"] isEqual:message[@"clientPID"]]
+      && [lastSent[@"website"] isEqual:message[@"website"]]
+      && [lastSent[@"bundleID"] isEqual:message[@"bundleID"]]
       && [lastSent[@"pid"] isEqual:message[@"pid"]]
       && [lastSent[@"title"] isEqual:title]
       && [lastSent[@"artist"] isEqual:message[@"artist"]]
@@ -212,6 +229,13 @@ static void performCommand(NSString *line) {
 }
 
 static void handleCommand(NSString *line) {
+  // The allowed sources or the browser's site changed. Send a complete snapshot, including
+  // artwork that may have been discarded while the player was hidden.
+  if ([line isEqualToString:@"refresh"]) {
+    lastSent = nil;
+    scheduleEmit();
+    return;
+  }
   // The system targets the active player. During a tab switch or dismissal delay, that player may
   // differ from the one on screen.
   NSRange separator = [line rangeOfString:@" "];

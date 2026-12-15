@@ -12,6 +12,25 @@ import Testing
 @Suite(.serialized) struct NotchInteractionTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
+  @Test func unchangedDisplayKeepsTheSameCanvasBetweenSpaces() throws {
+    let app = NSApplication.shared
+    let existing = Set(app.windows.map(ObjectIdentifier.init))
+    let controller = NotchPanelController(model: NotchModel(), contextMenu: NSMenu())
+    defer { withExtendedLifetime(controller) {} }
+    let panel = try #require(app.windows.first { !existing.contains(ObjectIdentifier($0))
+      && $0.contentView?.subviews.first is NotchHostingView })
+    defer { panel.orderOut(nil) }
+    panel.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+    panel.orderFrontRegardless()
+    let canvas = try #require(panel.contentView?.subviews.first)
+    let frame = panel.frame
+    NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: app)
+    #expect(panel.contentView?.subviews.first === canvas)
+    #expect(panel.isVisible)
+    #expect(panel.frame == frame)
+    #expect(panel.collectionBehavior.contains([.canJoinAllSpaces, .stationary, .canJoinAllApplications]))
+  }
+
   private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
     _ = NSApplication.shared
     let model = NotchModel()
@@ -20,7 +39,7 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Track", artist: "Artist"),
+          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))

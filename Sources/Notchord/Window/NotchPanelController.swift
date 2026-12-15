@@ -7,9 +7,9 @@ private final class NotchPanel: NSPanel {
   init() {
     super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     isFloatingPanel = true
-    // The menu bar would otherwise obscure the sides of the panel.
-    level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-    collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    // Keep a single overlay above the moving menu bar throughout a Space transition.
+    level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
+    collectionBehavior = [.canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false
@@ -97,11 +97,14 @@ final class NotchPanelController {
 
   /// Rebuild for the current display at launch and after a display, resolution, or lid change.
   private func rebuild() {
-    settleWork?.cancel()
     guard let screen = NotchScreen.current() else {
-      panel.orderOut(nil)
+      // AppKit can briefly have no screen during a transition. Keep the last valid frame.
       return
     }
+    // A Space change can update the menu bar without moving the physical notch. Replacing the
+    // hosting view clears its backing surface and interrupts any animation in flight.
+    guard screen != self.screen else { return }
+    settleWork?.cancel()
     self.screen = screen
     let hostingView = NotchHostingView(rootView: NotchView(model: model, layout: screen.layout))
     // Keep the canvas size independent of the window and its contents.
