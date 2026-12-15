@@ -18,15 +18,13 @@ public struct NotchState: Equatable, Sendable {
   public private(set) var pauseGraceExpired = false
 
   /// How long a paused track stays visible.
-  public static let pauseGrace: TimeInterval = 120
+  public static let pauseGrace: TimeInterval = 60
 
   public init() {}
 
   public var presentation: NotchPresentation {
-    guard let nowPlaying else { return .hidden }
-    // Hover can start only on a visible panel. Keep it open until the pointer leaves.
-    if isHovering { return .expanded }
-    return nowPlaying.isPlaying || !pauseGraceExpired ? .compact : .hidden
+    guard let nowPlaying, nowPlaying.isPlaying || !pauseGraceExpired else { return .hidden }
+    return isHovering ? .expanded : .compact
   }
 
   /// Count down only while paused and before the grace period expires.
@@ -53,6 +51,8 @@ public struct NotchState: Equatable, Sendable {
   public mutating func expirePauseGrace() {
     guard awaitsPauseGrace else { return }
     pauseGraceExpired = true
+    // A hidden window may never receive a mouse exit. Resume in the compact view.
+    isHovering = false
   }
 
   /// Reflect a seek immediately while waiting for the player to confirm it.

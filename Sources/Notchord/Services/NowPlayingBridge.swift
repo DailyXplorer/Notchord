@@ -89,10 +89,6 @@ final class NowPlayingBridge {
     try? commands.write(contentsOf: Data("\(clientPID) \(command.wireLine)\n".utf8))
   }
 
-  func refresh() {
-    try? commands?.write(contentsOf: Data("refresh\n".utf8))
-  }
-
   private func consume(_ chunk: Data) {
     for line in lines.append(chunk) {
       // Each message contains a complete state, so skip malformed lines.

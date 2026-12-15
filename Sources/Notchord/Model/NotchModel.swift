@@ -11,7 +11,6 @@ final class NotchModel {
   private(set) var artwork: Artwork?
   /// The menu explains why the panel is unavailable.
   private(set) var failure: String?
-  @ObservationIgnored var sources = PlaybackSources()
 
   var presentation: NotchPresentation { state.presentation }
 
@@ -40,7 +39,7 @@ final class NotchModel {
 
   func handle(_ event: BridgeEvent) {
     switch event {
-    case .nowPlaying(let reported, let artworkData) where sources.allows(reported.track):
+    case .nowPlaying(let reported, let artworkData):
       failure = nil
       let nowPlaying = detector.resolve(reported)
       if state.nowPlaying?.track.isSameItem(as: nowPlaying.track) != true {
@@ -50,8 +49,7 @@ final class NotchModel {
       }
       updateArtwork(for: nowPlaying, data: artworkData)
       mutate { $0.update(nowPlaying: nowPlaying) }
-    case .nowPlaying, .idle, .failure:
-      if case .nowPlaying = event { failure = nil }
+    case .idle, .failure:
       if case .failure(let reason) = event { failure = reason }
       detector.reset()
       // A pending hover belongs to the panel that just disappeared.
@@ -96,7 +94,6 @@ final class NotchModel {
       MainActor.assumeIsolated {
         guard let self, self.presentation != .hidden else { return }
         self.mutate { $0.isHovering = isHovering }
-        self.schedulePauseGrace()
       }
     }
     hoverWork = work
@@ -150,7 +147,6 @@ final class NotchModel {
   }
 
   private func schedulePauseGrace() {
-    // Hover keeps the controls open but never buys another two minutes after leaving.
     guard state.awaitsPauseGrace else {
       pauseGraceWork?.cancel()
       pauseGraceWork = nil

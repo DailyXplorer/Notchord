@@ -22,23 +22,29 @@ struct NotchModelTests {
     return try #require(image.tiffRepresentation)
   }
 
-  @Test func aVoiceMessageClearsPlaybackAndCannotReceiveCommands() throws {
+  @Test(arguments: ["net.imput.helium", "app.lithium.browser", "net.whatsapp.WhatsApp", "example.player", nil])
+  func playbackNeedsNoAppOrWebsiteRule(_ bundleID: String?) {
+    let model = NotchModel()
+    var item = track("Media")
+    item.track.sourceBundleID = bundleID
+    model.handle(.nowPlaying(item, artwork: nil))
+    #expect(model.presentation == .compact)
+    item.isPlaying = false
+    item.clock.rate = 0
+    model.handle(.nowPlaying(item, artwork: nil))
+    #expect(model.state.awaitsPauseGrace)
+  }
+
+  @Test func aStaleVoiceMessageCannotReopenThePanelOrReceiveCommands() {
     let model = NotchModel()
     var sent: [PlayerCommand] = []
     model.sendCommand = { sent.append($0) }
-    var song = track("Song", artwork: "red")
-    song.track.sourceBundleID = "com.apple.Music"
-    model.handle(.nowPlaying(song, artwork: try picture()))
-    #expect(model.presentation == .compact)
-
     var voice = track("Voice message", source: 43)
     voice.track.sourceBundleID = "net.whatsapp.WhatsApp"
+    voice.isPlaying = false
+    voice.clock.rate = 0
     model.handle(.nowPlaying(voice, artwork: nil))
     #expect(model.presentation == .hidden)
-    voice.isPlaying = false
-    model.handle(.nowPlaying(voice, artwork: nil))
-    #expect(model.state.nowPlaying == nil)
-    #expect(model.artwork == nil)
     model.togglePlayPause()
     model.next()
     model.previous()

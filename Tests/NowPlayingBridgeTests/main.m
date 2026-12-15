@@ -42,11 +42,6 @@ int main(void) {
     getClient = readClient;
     getPID = readPID;
     sendCommand = command;
-    check([website(@{@"kMRMediaRemoteNowPlayingInfoWebpageURL": @"https://music.example.com/song?q=1"})
-           isEqual:@"music.example.com"], "Only the page host should leave the bridge");
-    check(website(@{@"kMRMediaRemoteNowPlayingInfoAssetURL": @"https://youtube.com/file",
-                    @"kMRMediaRemoteNowPlayingInfoExternalContentIdentifier": @"file://youtube.com/test"}) == nil,
-          "A media asset or a local file cannot identify the page");
     // Read the same JSON lines the app would receive, including the artwork bytes that the bridge
     // omits from its cached message.
     int output[2];

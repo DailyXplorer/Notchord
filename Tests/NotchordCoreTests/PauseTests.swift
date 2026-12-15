@@ -11,7 +11,7 @@ struct PauseTests {
     report.isPlaying = false
     state.update(nowPlaying: report)
     #expect(state.presentation == .compact)
-    #expect(NotchState.pauseGrace == 120)
+    #expect(NotchState.pauseGrace == 60)
     state.expirePauseGrace()
     report.track.album = "Late metadata"
     state.update(nowPlaying: report)

@@ -7,8 +7,6 @@ public struct Track: Equatable, Sendable {
   public var album: String
   /// Open the browser that owns the page when the user clicks a web player's cover.
   public var sourceBundleID: String?
-  /// The media page's host, never its path, query, or the foreground tab's address.
-  public var website: String?
   /// Prefer the process ID when available because macOS can omit the bundle identifier.
   public var sourcePID: Int32?
   /// The player macOS controls can differ from the browser that opens on click.
@@ -16,13 +14,12 @@ public struct Track: Equatable, Sendable {
 
   public init(
     title: String, artist: String = "", album: String = "", sourceBundleID: String? = nil,
-    sourcePID: Int32? = nil, clientPID: Int32? = nil, website: String? = nil
+    sourcePID: Int32? = nil, clientPID: Int32? = nil
   ) {
     self.title = title
     self.artist = artist
     self.album = album
     self.sourceBundleID = sourceBundleID
-    self.website = website
     self.sourcePID = sourcePID
     self.clientPID = clientPID
   }
@@ -30,7 +27,7 @@ public struct Track: Equatable, Sendable {
   /// macOS can supply the app name after the first message. A matching process identifies the
   /// source in the meantime.
   public func isSameItem(as other: Track) -> Bool {
-    guard clientPID == other.clientPID, sourcePID == other.sourcePID, website == other.website, title == other.title,
+    guard clientPID == other.clientPID, sourcePID == other.sourcePID, title == other.title,
       artist == other.artist, album == other.album else { return false }
     return sourcePID != nil || sourceBundleID == other.sourceBundleID
   }

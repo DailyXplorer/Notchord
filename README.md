@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord follows music apps and websites you choose. The player stays at the physical notch while you swipe between desktops. On displays without a notch, it sits in the middle of the menu bar.
+Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops. On displays without a notch, it sits in the middle of the menu bar.
 
 ## Install from source
 
@@ -32,27 +32,16 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Move the pointer away | Collapse the panel |
 | Click or drag the progress bar | Seek if the player reports a duration |
 | Click the cover in the expanded panel | Open the source app |
-| Right-click the panel | Choose allowed sources, toggle **Open at Login**, or quit Notchord |
+| Right-click the panel | Toggle **Open at Login** or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |
 
-When you pause playback, the bars stop moving and the compact view dims. The panel hides after two minutes. If you hover over the panel, it stays open until you move away. Hovering does not restart the timer. A paused track cannot open the panel until playback resumes.
-
-## Choose what appears
-
-Right-click the panel or reopen Notchord in Finder. Changes take effect immediately and persist on this Mac.
-
-- **Allowed Apps** includes Music, Spotify, Deezer, and TIDAL. Choose **Add App…** to select another player. Messaging apps are off by default.
-- **Allowed Websites** includes common music services, YouTube, and YouTube Music. Choose **Add Website…** and enter a domain such as `music.example.com`. Each subdomain has its own setting, except for `www`. You can disable `youtube.com` and keep `music.youtube.com`.
-
-Uncheck an entry to disable it. Unchecking a custom entry removes it. If an excluded player takes over, Notchord clears the panel and its controls.
-
-Notchord hides unidentified sites. It never uses the foreground tab to guess which tab is playing. Lithium needs a version with media site support. Other browsers need to supply a page address in their Now Playing metadata.
+When you pause playback, the bars stop moving and the compact view dims. After one minute of continuous pause, the panel hides even if the pointer is over it. Only resumed playback can bring it back. A paused session reported when Notchord starts stays hidden.
 
 ## Privacy and player support
 
 Notchord processes playback information on your Mac. It keeps no listening history and never downloads cover art. The bars reflect playback state without recording audio. If the player omits the cover, Notchord shows a music note.
 
-While Lithium owns the system player, Notchord listens on a local Unix socket for the media site's domain and a fingerprint of the title. It checks the fingerprint against the system track. Lithium excludes private tabs.
+Browsers such as Helium and Lithium work without an extension or a site identifier. Notchord does not inspect tabs. A player that omits the track title can appear as **Untitled media**.
 
 Available controls depend on the player. If the active player changes just before a click, Notchord can ignore the command to avoid controlling the wrong app. Some web players report a pause while the track keeps advancing. Notchord compares positions for the same track and player. Without a confirming update within two seconds, it shows the track as paused.
 
@@ -68,7 +57,7 @@ To keep the player in place during desktop transitions, Notchord uses the privat
 
 The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone.
 
-For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. To display it, run it as an app bundle with its own identifier and add it to **Allowed Apps**. It can simulate large covers, brief session dropouts, and incorrect pause reports.
+For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. It can simulate large covers, brief session dropouts, and incorrect pause reports.
 
 To check the Spaces animation, swipe slowly between two desktops during playback. Hold the gesture halfway, reverse it, then complete a swipe in each direction. The cover and playback bars should stay on either side of the camera while the desktops move underneath.
 
