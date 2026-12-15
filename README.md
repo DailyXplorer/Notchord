@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord follows music apps and websites you choose. When you swipe between desktops, the panel slides with each desktop and settles at the notch. On displays without a notch, it sits in the middle of the menu bar.
+Notchord follows music apps and websites you choose. The player stays at the physical notch while you swipe between desktops. On displays without a notch, it sits in the middle of the menu bar.
 
 ## Install from source
 
@@ -58,6 +58,8 @@ Available controls depend on the player. If the active player changes just befor
 
 Notchord uses MediaRemote, a private macOS framework. Notchord runs its Objective-C bridge in `/usr/bin/perl` and exchanges messages over two local pipes. A macOS update can break this integration. Reopen Notchord to check the menu for bridge errors.
 
+To keep the player in place during desktop transitions, Notchord uses the private SkyLight framework to put its window on a separate layer. If the required functions are unavailable, the panel still appears on all desktops but may briefly disappear during a swipe.
+
 ## Tests
 
 ```bash
@@ -68,7 +70,7 @@ The test suite checks the Objective-C bridge with simulated player responses, th
 
 For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. To display it, run it as an app bundle with its own identifier and add it to **Allowed Apps**. It can simulate large covers, brief session dropouts, and incorrect pause reports.
 
-To check the Spaces animation, swipe slowly between two desktops during playback. Reverse the gesture partway through, then complete a swipe in each direction. The player should move with the desktop under your fingers and reach the notch as the incoming desktop settles.
+To check the Spaces animation, swipe slowly between two desktops during playback. Hold the gesture halfway, reverse it, then complete a swipe in each direction. The cover and playback bars should stay on either side of the camera while the desktops move underneath.
 
 To record the panel animations, quit Notchord first. The recording includes the surrounding desktop. Check the video before sharing it.
 

@@ -4,13 +4,14 @@ import SwiftUI
 
 /// A borderless panel stays above the menu bar on every Space without taking focus.
 private final class NotchPanel: NSPanel {
+  private var overlaySpace: NotchOverlaySpace?
+
   init() {
-    super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-    // The level keeps the player above the menu bar. Let Mission Control move it with both
-    // desktops during a swipe, including when the user reverses the gesture halfway through.
+    // Allocate the window number now so the panel can join its own layer before first display.
+    super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     isFloatingPanel = false
     level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
-    collectionBehavior = [.canJoinAllSpaces, .managed, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
+    collectionBehavior = [.canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false
@@ -18,6 +19,7 @@ private final class NotchPanel: NSPanel {
     isMovable = false
     isReleasedWhenClosed = false
     animationBehavior = .none
+    overlaySpace = NotchOverlaySpace(panel: self)
   }
 
   // Clicking a control must leave the current app in focus.
