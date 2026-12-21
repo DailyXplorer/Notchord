@@ -123,18 +123,24 @@ import Testing
     return (model, window, { sent.commands })
   }
 
-  /// Send a complete click at the given offsets from the left and bottom edges.
-  private func click(_ window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      let event = try #require(
-        NSEvent.mouseEvent(
-          with: type, location: CGPoint(x: x, y: fromBottom), modifierFlags: [],
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-      window.sendEvent(event)
-      try await Task.sleep(for: .milliseconds(60))
-    }
+  /// Send a mouse event at the given offsets from the left and bottom edges.
+  private func send(_ type: NSEvent.EventType, to window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
+    let event = try #require(
+      NSEvent.mouseEvent(
+        with: type, location: CGPoint(x: x, y: fromBottom), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+    window.sendEvent(event)
+    try await Task.sleep(for: .milliseconds(60))
   }
+
+  private func click(_ window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
+    try await send(.leftMouseDown, to: window, x: x, fromBottom: fromBottom)
+    try await send(.leftMouseUp, to: window, x: x, fromBottom: fromBottom)
+  }
+
+  /// The progress bar sits above the controls and 12 points of padding on either side of them.
+  private let barFromBottom: CGFloat = 12 + 34 + 12 + 7
 
   @Test func controlButtonsSendTheirCommands() async throws {
     let (model, window, sent) = try await makeExpandedPanel()
@@ -160,7 +166,7 @@ import Testing
     defer { window.close() }
     let size = layout.size(for: .expanded)
     // Click halfway between the time labels to seek to the middle of a 200-second track.
-    try await click(window, x: size.width / 2, fromBottom: 12 + 34 + 12 + 7)
+    try await click(window, x: size.width / 2, fromBottom: barFromBottom)
     let commands = sent()
     guard case .seek(let position)? = commands.first, commands.count == 1 else {
       Issue.record("Unexpected commands \(commands)")
@@ -170,6 +176,65 @@ import Testing
     // The panel should update before the player replies.
     let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
     #expect(abs(shown - position) < 1)
+  }
+
+  @Test func aPauseDuringADragStillSeeks() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    var paused = try #require(model.state.nowPlaying)
+    paused.isPlaying = false
+    paused.clock.rate = 0
+    model.handle(.nowPlaying(paused, artwork: nil))
+    try await Task.sleep(for: .milliseconds(200))
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: barFromBottom)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: barFromBottom)
+    guard case .seek(let position)? = sent().first, sent().count == 1 else {
+      Issue.record("Unexpected commands \(sent())")
+      return
+    }
+    #expect(abs(position - 100) < 3)
+  }
+
+  @Test func aDragNeverSeeksInTheNextTrack() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    var next = try #require(model.state.nowPlaying)
+    next.track.title = "Next"
+    model.handle(.nowPlaying(next, artwork: nil))
+    try await Task.sleep(for: .milliseconds(200))
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: barFromBottom)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: barFromBottom)
+    #expect(sent().isEmpty)
+    // The next drag belongs to the new track.
+    try await click(window, x: middle, fromBottom: barFromBottom)
+    #expect(sent().count == 1)
+  }
+
+  @Test func aDragOutsideThePanelKeepsItOpenUntilRelease() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let host = try #require(window.contentView as? NotchHostingView)
+    host.onHover = { model.hoverChanged($0) }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: -30)
+    // AppKit reports the exit during the drag, not when the button is released.
+    let exit = try #require(
+      NSEvent.enterExitEvent(
+        with: .mouseExited, location: CGPoint(x: middle, y: -30), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, trackingNumber: 0, userData: nil))
+    host.mouseExited(with: exit)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(model.presentation == .expanded)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: -30)
+    #expect(sent().count == 1)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(model.presentation == .compact)
   }
 
   /// A right-click must open the menu because there is no menu bar icon.

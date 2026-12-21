@@ -33,6 +33,7 @@ final class NotchHostingView: NSHostingView<NotchView> {
   /// The notch is the only visible place to open the app menu.
   var contextMenu: NSMenu?
   private var trackingArea: NSTrackingArea?
+  private var isMouseDown = false
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -46,7 +47,22 @@ final class NotchHostingView: NSHostingView<NotchView> {
   }
 
   override func mouseEntered(with event: NSEvent) { onHover?(true) }
-  override func mouseExited(with event: NSEvent) { onHover?(false) }
+  override func mouseExited(with event: NSEvent) {
+    // AppKit also reports the exit during a drag. Keep the panel open under a seek that drifts off
+    // the progress bar, then let mouseUp decide.
+    if !isMouseDown { onHover?(false) }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    isMouseDown = true
+    super.mouseDown(with: event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    super.mouseUp(with: event)
+    isMouseDown = false
+    if !visibleRect.contains(convert(event.locationInWindow, from: nil)) { onHover?(false) }
+  }
 
   override func rightMouseDown(with event: NSEvent) {
     guard let contextMenu else { return super.rightMouseDown(with: event) }
