@@ -194,10 +194,13 @@ private struct Scrubber: View {
   private func row(at now: Date) -> some View {
     let fraction = dragFraction ?? clock.progress(at: now) ?? 0
     let position = clock.duration.map { $0 * fraction } ?? clock.position(at: now)
+    // The remaining time at the start of the track is the longest label.
+    let longest = "-" + Self.format(clock.duration ?? position)
     return HStack(spacing: 10) {
-      timeLabel(Self.format(position), alignment: .trailing)
+      TimeLabel(text: Self.format(position), longest: longest, alignment: .trailing)
       bar(fraction: fraction)
-      timeLabel(clock.duration.map { "-" + Self.format($0 - position) } ?? "", alignment: .leading)
+      TimeLabel(
+        text: clock.duration.map { "-" + Self.format($0 - position) } ?? "", longest: longest, alignment: .leading)
     }
   }
 
@@ -232,15 +235,6 @@ private struct Scrubber: View {
     .frame(height: 14)
   }
 
-  private func timeLabel(_ text: String, alignment: Alignment) -> some View {
-    Text(text)
-      .font(Typography.text(10.5, weight: 500))
-      // Fixed-width digits keep the time labels steady.
-      .monospacedDigit()
-      .foregroundStyle(.white.opacity(0.55))
-      .frame(width: 40, alignment: alignment)
-  }
-
   private static func format(_ seconds: TimeInterval) -> String {
     // A player can report a duration outside the range of Int.
     guard let total = Int(exactly: max(0, seconds).rounded(.down)) else { return "" }
@@ -248,6 +242,26 @@ private struct Scrubber: View {
     return hours > 0
       ? String(format: "%d:%02d:%02d", hours, minutes, secs)
       : String(format: "%d:%02d", minutes, secs)
+  }
+}
+
+/// Reserve room for the longest time of the track so the progress bar keeps its width.
+struct TimeLabel: View {
+  let text: String
+  let longest: String
+  let alignment: Alignment
+
+  var body: some View {
+    Text(longest)
+      .hidden()
+      .frame(minWidth: 40)
+      .overlay(alignment: alignment) { Text(text) }
+      .font(Typography.text(10.5, weight: 500))
+      // Fixed-width digits keep the time labels steady.
+      .monospacedDigit()
+      .lineLimit(1)
+      .fixedSize()
+      .foregroundStyle(.white.opacity(0.55))
   }
 }
 
