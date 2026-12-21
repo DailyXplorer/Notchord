@@ -40,7 +40,7 @@ final class NowPlayingBridge {
     process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
     process.arguments = ["-e", Self.launcher, library.path]
     let output = Pipe()
-    let input = Pipe()
+    let input = Self.commandPipe()
     process.standardOutput = output
     process.standardInput = input
     process.standardError = FileHandle.nullDevice
@@ -71,6 +71,14 @@ final class NowPlayingBridge {
     }
     self.process = process
     self.commands = input.fileHandleForWriting
+  }
+
+  /// Writing to a pipe whose reader has quit raises SIGPIPE, which would end the app before
+  /// processDidExit can restart the bridge. Report an error from the write instead.
+  static func commandPipe() -> Pipe {
+    let pipe = Pipe()
+    _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    return pipe
   }
 
   func stop() {
