@@ -31,6 +31,7 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Hover over the notch for 0.15 seconds | Show the title, progress bar, and playback controls |
 | Move the pointer away | Collapse the panel |
 | Click or drag the progress bar | Seek if the player reports a duration |
+| Swipe left or right over the panel with two fingers | Play the next or previous track |
 | Click the cover in the expanded panel | Open the source app |
 | Right-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |

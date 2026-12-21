@@ -146,6 +146,14 @@ final class NotchModel {
   func next() { if presentation != .hidden { sendCommand?(.next) } }
   func previous() { if presentation != .hidden { sendCommand?(.previous) } }
 
+  /// Follow the fingers like a page. A swipe to the left brings in the next track.
+  func swiped(_ direction: SwipeDetector.Direction) {
+    switch direction {
+    case .left: next()
+    case .right: previous()
+    }
+  }
+
   func seek(to position: TimeInterval) {
     guard presentation != .hidden, let current = state.nowPlaying else { return }
     detector.reset()

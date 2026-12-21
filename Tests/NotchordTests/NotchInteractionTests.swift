@@ -261,6 +261,33 @@ import Testing
     #expect(first < 0 && second < first)
   }
 
+  /// Send a two-finger scroll in three steps, as the system does with natural scrolling turned off.
+  private func scroll(_ host: NotchHostingView, dx: Int32, momentum: Bool = false) throws {
+    for (phase, step) in [(CGScrollPhase.began, 0), (.changed, dx), (.ended, 0)] {
+      let event = try #require(
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: step, wheel3: 0))
+      event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+      event.setIntegerValueField(
+        momentum ? .scrollWheelEventMomentumPhase : .scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+      host.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+    }
+  }
+
+  @Test func aSwipeOverThePanelChangesTheTrack() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let host = try #require(window.contentView as? NotchHostingView)
+    host.onSwipe = { model.swiped($0) }
+    // With natural scrolling off, fingers that move left report a positive distance.
+    try scroll(host, dx: 200)
+    #expect(sent().map(\.wireLine) == ["next"])
+    // The momentum that follows a swipe must not skip another track.
+    try scroll(host, dx: 200, momentum: true)
+    #expect(sent().map(\.wireLine) == ["next"])
+    try scroll(host, dx: -200)
+    #expect(sent().map(\.wireLine) == ["next", "previous"])
+  }
+
   /// A right-click must open the menu because there is no menu bar icon.
   ///
   /// scripts/test.sh runs this test in its own process. After a real menu closes, the test process

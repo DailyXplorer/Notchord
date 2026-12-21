@@ -32,10 +32,12 @@ private final class NotchPanel: NSPanel {
 /// Forward pointer events to the model and open the menu on right-click.
 final class NotchHostingView: NSHostingView<NotchView> {
   var onHover: ((Bool) -> Void)?
+  var onSwipe: ((SwipeDetector.Direction) -> Void)?
   /// The notch is the only visible place to open the app menu.
   var contextMenu: NSMenu?
   private var trackingArea: NSTrackingArea?
   private var isMouseDown = false
+  private var swipe = SwipeDetector()
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -64,6 +66,27 @@ final class NotchHostingView: NSHostingView<NotchView> {
     super.mouseUp(with: event)
     isMouseDown = false
     if !visibleRect.contains(convert(event.locationInWindow, from: nil)) { onHover?(false) }
+  }
+
+  override func scrollWheel(with event: NSEvent) {
+    // A mouse wheel reports no phase. Momentum follows a gesture that has already been decided.
+    let phase: SwipeDetector.Phase
+    if event.phase.contains(.began) {
+      phase = .began
+    } else if event.phase.contains(.changed) {
+      phase = .changed
+    } else if !event.phase.isDisjoint(with: [.ended, .cancelled]) {
+      phase = .ended
+    } else {
+      return
+    }
+    // Natural scrolling reports the direction of the fingers. The other setting reverses it.
+    let sign: Double = event.isDirectionInvertedFromDevice ? 1 : -1
+    guard let direction = swipe.track(phase, dx: sign * event.scrollingDeltaX, dy: sign * event.scrollingDeltaY)
+    else { return }
+    // The cover can take a moment to change, so confirm the swipe on the trackpad.
+    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    onSwipe?(direction)
   }
 
   override func rightMouseDown(with event: NSEvent) {
@@ -143,6 +166,7 @@ final class NotchPanelController {
     hostingView.sizingOptions = []
     hostingView.autoresizingMask = []
     hostingView.onHover = { [weak model] in model?.hoverChanged($0) }
+    hostingView.onSwipe = { [weak model] in model?.swiped($0) }
     hostingView.contextMenu = contextMenu
     let container = NSView()
     container.addSubview(hostingView)
