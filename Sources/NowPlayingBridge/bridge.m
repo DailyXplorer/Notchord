@@ -44,6 +44,8 @@ static uint64_t revision;
 // second disappearance after the session briefly returns.
 static uint64_t pendingIdle;
 static uint64_t idleCounter;
+// Commands received while the session is missing between two tracks.
+static NSMutableArray<NSString *> *heldCommands;
 
 // macOS can drop a session between tracks. We observed gaps of 0.1 to 1 second with a silent
 // player. Wait before reporting idle to avoid flicker.
@@ -91,9 +93,12 @@ static void sendIfChanged(NSMutableDictionary *message, NSString *artworkBase64)
   writeLine(message);
 }
 
+static void handleCommand(NSString *line);
+
 static void confirmIdle(uint64_t disappearance) {
   if (pendingIdle != disappearance) return;
   pendingIdle = 0;
+  heldCommands = nil;
   sendIfChanged([@{@"type" : @"idle"} mutableCopy], nil);
 }
 
@@ -154,6 +159,7 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
   NSData *artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
   NSString *artworkBase64 = nil;
   BOOL sameItem = [lastSent[@"clientPID"] isEqual:message[@"clientPID"]]
+      && [lastSent[@"bundleID"] isEqual:message[@"bundleID"]]
       && [lastSent[@"pid"] isEqual:message[@"pid"]]
       && [lastSent[@"title"] isEqual:title]
       && [lastSent[@"artist"] isEqual:message[@"artist"]]
@@ -166,6 +172,12 @@ static void publish(NSDictionary *info, Boolean playing, id client, int pid) {
     message[@"artworkID"] = sameItem ? previous : NSNull.null;
   }
   sendIfChanged(message, artworkBase64);
+
+  // handleCommand compares each target with the player just published, so a command meant for
+  // another player goes no further.
+  NSArray<NSString *> *held = heldCommands;
+  heldCommands = nil;
+  for (NSString *line in held) handleCommand(line);
 }
 
 static void emit(void) {
@@ -212,13 +224,21 @@ static void performCommand(NSString *line) {
 }
 
 static void handleCommand(NSString *line) {
-  // The system targets the active player. During a tab switch or dismissal delay, that player may
-  // differ from the one on screen.
+  // The system targets the active player. During a tab switch, that player may differ from the one on
+  // screen.
   NSRange separator = [line rangeOfString:@" "];
   if (separator.location == NSNotFound) return;
   int target = [line substringToIndex:separator.location].intValue;
-  if (target <= 0 || pendingIdle || [lastSent[@"clientPID"] intValue] != target) return;
+  if (target <= 0 || [lastSent[@"clientPID"] intValue] != target) return;
   NSString *command = [line substringFromIndex:NSMaxRange(separator)];
+  if (pendingIdle) {
+    // The panel stays on screen while the session is missing, so its buttons must still work. Wait
+    // for the player to return. A position only makes sense in the track that just ended.
+    if ([command hasPrefix:@"seek"]) return;
+    if (!heldCommands) heldCommands = [NSMutableArray array];
+    [heldCommands addObject:line];
+    return;
+  }
   getPID(dispatch_get_main_queue(), ^(int active) {
     if (active == target && !pendingIdle && [lastSent[@"clientPID"] intValue] == target) {
       performCommand(command);

@@ -8,7 +8,7 @@ import Testing
 struct NotchModelTests {
   private func track(_ title: String, source: Int32 = 42, artwork: String? = nil) -> NowPlaying {
     NowPlaying(
-      track: Track(title: title, sourcePID: source),
+      track: Track(title: title, sourceBundleID: "com.apple.Music", sourcePID: source),
       clock: PlaybackClock(elapsed: 12, measuredAt: Date(), rate: 1, duration: 200),
       isPlaying: true, artworkID: artwork)
   }
@@ -20,6 +20,36 @@ struct NotchModelTests {
       return true
     }
     return try #require(image.tiffRepresentation)
+  }
+
+  @Test(arguments: ["net.imput.helium", "app.lithium.browser", "net.whatsapp.WhatsApp", "example.player", nil])
+  func playbackNeedsNoAppOrWebsiteRule(_ bundleID: String?) {
+    let model = NotchModel()
+    var item = track("Media")
+    item.track.sourceBundleID = bundleID
+    model.handle(.nowPlaying(item, artwork: nil))
+    #expect(model.presentation == .compact)
+    item.isPlaying = false
+    item.clock.rate = 0
+    model.handle(.nowPlaying(item, artwork: nil))
+    #expect(model.state.awaitsPauseGrace)
+  }
+
+  @Test func aStaleVoiceMessageCannotReopenThePanelOrReceiveCommands() {
+    let model = NotchModel()
+    var sent: [PlayerCommand] = []
+    model.sendCommand = { sent.append($0) }
+    var voice = track("Voice message", source: 43)
+    voice.track.sourceBundleID = "net.whatsapp.WhatsApp"
+    voice.isPlaying = false
+    voice.clock.rate = 0
+    model.handle(.nowPlaying(voice, artwork: nil))
+    #expect(model.presentation == .hidden)
+    model.togglePlayPause()
+    model.next()
+    model.previous()
+    model.seek(to: 1)
+    #expect(sent.isEmpty)
   }
 
   @Test func coverBelongsToTheDisplayedTrack() throws {
@@ -66,6 +96,31 @@ struct NotchModelTests {
     #expect(model.state.nowPlaying?.isPlaying == false)
     model.togglePlayPause()
     #expect(sent == [.pause, .play])
+  }
+
+  @Test func aSeekThePlayerIgnoresReturnsToTheReportedPosition() async throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A"), artwork: nil))
+    // The second seek starts from an unconfirmed position. It must not become the fallback.
+    model.seek(to: 100)
+    model.seek(to: 150)
+    #expect(try #require(model.state.nowPlaying).clock.position(at: Date()) >= 150)
+    try await Task.sleep(for: .seconds(3.3))
+    let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
+    #expect(abs(shown - 15.3) < 1)
+  }
+
+  @Test func aSeekThePlayerConfirmsKeepsItsPosition() async throws {
+    let model = NotchModel()
+    var item = track("A")
+    model.handle(.nowPlaying(item, artwork: nil))
+    model.seek(to: 150)
+    item.clock.elapsed = 149
+    item.clock.measuredAt = Date()
+    model.handle(.nowPlaying(item, artwork: nil))
+    try await Task.sleep(for: .seconds(3.3))
+    let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
+    #expect(abs(shown - 152.3) < 1)
   }
 
   @Test func aPendingHoverCannotExpandANewSession() async throws {

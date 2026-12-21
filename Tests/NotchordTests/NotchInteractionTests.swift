@@ -12,6 +12,85 @@ import Testing
 @Suite(.serialized) struct NotchInteractionTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
+  private func makeOverlay(model: NotchModel) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
+    let app = NSApplication.shared
+    let existing = Set(app.windows.map(ObjectIdentifier.init))
+    let controller = NotchPanelController(model: model, contextMenu: NSMenu())
+    let panel = try #require(app.windows.first { !existing.contains(ObjectIdentifier($0))
+      && $0.contentView?.subviews.first is NotchHostingView })
+    panel.ignoresMouseEvents = true
+    let host = try #require(panel.contentView?.subviews.first as? NotchHostingView)
+    return (controller, panel, host)
+  }
+
+  @Test func unchangedDisplayKeepsTheSameCanvasBetweenSpaces() async throws {
+    let (controller, panel, canvas) = try makeOverlay(model: NotchModel())
+    defer { withExtendedLifetime(controller) { panel.orderOut(nil) } }
+    // Keep an empty panel at the physical notch so WindowServer can report its actual visibility.
+    panel.contentView?.isHidden = true
+    panel.orderFrontRegardless()
+    let frame = panel.frame
+    NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+    #expect(panel.contentView?.subviews.first === canvas)
+    #expect(panel.isVisible)
+    #expect(panel.frame == frame)
+    #expect(panel.collectionBehavior.contains([
+      .canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary,
+    ]))
+    #expect(!panel.canBecomeKey && !panel.canBecomeMain)
+    // Notchord never becomes the active app, and AppKit hides tooltips in inactive apps by default.
+    #expect(panel.allowsToolTipsWhenApplicationIsInactive)
+
+    // A window on all user desktops can still slide away. Check that the compositor shows it
+    // independently of the active desktop, including after playback stops and starts again.
+    for _ in 0..<2 {
+      panel.orderFrontRegardless()
+      try await Task.sleep(for: .milliseconds(150))
+      let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(panel.windowNumber))
+        as? [[String: Any]]
+      #expect(info?.first?[kCGWindowIsOnscreen as String] as? Bool == true)
+      #expect(!panel.isOnActiveSpace)
+      panel.orderOut(nil)
+    }
+  }
+
+  @Test func resizingTheOverlayKeepsTheBarsMovingWithoutControllingPlayback() async throws {
+    let model = NotchModel()
+    let sent = SentCommands()
+    model.sendCommand = { sent.commands.append($0) }
+    let (controller, panel, host) = try makeOverlay(model: model)
+    defer { withExtendedLifetime(controller) { panel.orderOut(nil) } }
+    // Keep Core Animation rendering the actual panel without covering the user's controls.
+    panel.alphaValue = 0.01
+    let item = NowPlaying(
+      track: Track(title: "Track", sourceBundleID: "com.apple.Music"),
+      clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
+      isPlaying: true)
+    model.handle(.nowPlaying(item, artwork: nil))
+
+    func equalizer(in view: NSView) -> EqualizerLayerView? {
+      if let bars = view as? EqualizerLayerView { return bars }
+      for child in view.subviews {
+        if let bars = equalizer(in: child) { return bars }
+      }
+      return nil
+    }
+
+    for expanded in [false, true, false] {
+      host.onHover?(expanded)
+      try await Task.sleep(for: .seconds(1))
+      #expect(model.presentation == (expanded ? .expanded : .compact))
+      let bars = try #require(equalizer(in: host)?.layer?.sublayers)
+      // Check the rendered heights. An installed animation can still be frozen.
+      let before = bars.compactMap { $0.presentation()?.transform.m22 }
+      try await Task.sleep(for: .milliseconds(140))
+      let after = bars.compactMap { $0.presentation()?.transform.m22 }
+      #expect(!before.isEmpty && !after.isEmpty && before != after)
+      #expect(model.state.nowPlaying?.isPlaying == true)
+      #expect(sent.commands.isEmpty)
+    }
+  }
+
   private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
     _ = NSApplication.shared
     let model = NotchModel()
@@ -20,7 +99,7 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Track", artist: "Artist"),
+          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))
@@ -46,18 +125,24 @@ import Testing
     return (model, window, { sent.commands })
   }
 
-  /// Send a complete click at the given offsets from the left and bottom edges.
-  private func click(_ window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      let event = try #require(
-        NSEvent.mouseEvent(
-          with: type, location: CGPoint(x: x, y: fromBottom), modifierFlags: [],
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-      window.sendEvent(event)
-      try await Task.sleep(for: .milliseconds(60))
-    }
+  /// Send a mouse event at the given offsets from the left and bottom edges.
+  private func send(_ type: NSEvent.EventType, to window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
+    let event = try #require(
+      NSEvent.mouseEvent(
+        with: type, location: CGPoint(x: x, y: fromBottom), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+    window.sendEvent(event)
+    try await Task.sleep(for: .milliseconds(60))
   }
+
+  private func click(_ window: NSWindow, x: CGFloat, fromBottom: CGFloat) async throws {
+    try await send(.leftMouseDown, to: window, x: x, fromBottom: fromBottom)
+    try await send(.leftMouseUp, to: window, x: x, fromBottom: fromBottom)
+  }
+
+  /// The progress bar sits above the controls and 12 points of padding on either side of them.
+  private let barFromBottom: CGFloat = 12 + 34 + 12 + 7
 
   @Test func controlButtonsSendTheirCommands() async throws {
     let (model, window, sent) = try await makeExpandedPanel()
@@ -83,7 +168,7 @@ import Testing
     defer { window.close() }
     let size = layout.size(for: .expanded)
     // Click halfway between the time labels to seek to the middle of a 200-second track.
-    try await click(window, x: size.width / 2, fromBottom: 12 + 34 + 12 + 7)
+    try await click(window, x: size.width / 2, fromBottom: barFromBottom)
     let commands = sent()
     guard case .seek(let position)? = commands.first, commands.count == 1 else {
       Issue.record("Unexpected commands \(commands)")
@@ -95,8 +180,71 @@ import Testing
     #expect(abs(shown - position) < 1)
   }
 
+  @Test func aPauseDuringADragStillSeeks() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    var paused = try #require(model.state.nowPlaying)
+    paused.isPlaying = false
+    paused.clock.rate = 0
+    model.handle(.nowPlaying(paused, artwork: nil))
+    try await Task.sleep(for: .milliseconds(200))
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: barFromBottom)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: barFromBottom)
+    guard case .seek(let position)? = sent().first, sent().count == 1 else {
+      Issue.record("Unexpected commands \(sent())")
+      return
+    }
+    #expect(abs(position - 100) < 3)
+  }
+
+  @Test func aDragNeverSeeksInTheNextTrack() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    var next = try #require(model.state.nowPlaying)
+    next.track.title = "Next"
+    model.handle(.nowPlaying(next, artwork: nil))
+    try await Task.sleep(for: .milliseconds(200))
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: barFromBottom)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: barFromBottom)
+    #expect(sent().isEmpty)
+    // The next drag belongs to the new track.
+    try await click(window, x: middle, fromBottom: barFromBottom)
+    #expect(sent().count == 1)
+  }
+
+  @Test func aDragOutsideThePanelKeepsItOpenUntilRelease() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let host = try #require(window.contentView as? NotchHostingView)
+    host.onHover = { model.hoverChanged($0) }
+    let middle = layout.size(for: .expanded).width / 2
+    try await send(.leftMouseDown, to: window, x: middle - 40, fromBottom: barFromBottom)
+    try await send(.leftMouseDragged, to: window, x: middle, fromBottom: -30)
+    // AppKit reports the exit during the drag, not when the button is released.
+    let exit = try #require(
+      NSEvent.enterExitEvent(
+        with: .mouseExited, location: CGPoint(x: middle, y: -30), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, trackingNumber: 0, userData: nil))
+    host.mouseExited(with: exit)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(model.presentation == .expanded)
+    try await send(.leftMouseUp, to: window, x: middle, fromBottom: -30)
+    #expect(sent().count == 1)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(model.presentation == .compact)
+  }
+
   /// A right-click must open the menu because there is no menu bar icon.
-  @Test func rightClickOpensTheAppMenu() async throws {
+  ///
+  /// scripts/test.sh runs this test in its own process. After a real menu closes, the test process
+  /// can exit at any later point with code 0, which hides every test that has not run yet.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["NOTCHORD_MENU_TEST"] != nil))
+  func rightClickOpensTheAppMenu() async throws {
     let (_, window, _) = try await makeExpandedPanel()
     defer { window.close() }
     let host = try #require(window.contentView as? NotchHostingView)

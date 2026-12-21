@@ -107,7 +107,8 @@ private struct ExpandedContent: View {
           .opacity(nowPlaying.isPlaying ? 1 : 0.5)
       }
 
-      Scrubber(clock: nowPlaying.clock, isPlaying: nowPlaying.isPlaying, onSeek: model.seek(to:))
+      Scrubber(
+        track: nowPlaying.track, clock: nowPlaying.clock, isPlaying: nowPlaying.isPlaying, onSeek: model.seek(to:))
 
       HStack(spacing: 26) {
         IconButton(icon: .skipBack, iconSize: 20, label: "Previous track", action: model.previous)
@@ -160,33 +161,46 @@ private struct ArtworkView: View {
 
 /// Drag the progress bar to seek.
 private struct Scrubber: View {
+  let track: Track
   let clock: PlaybackClock
   let isPlaying: Bool
   let onSeek: (TimeInterval) -> Void
 
-  /// While dragging, the pointer sets the fraction of the track to display.
-  @State private var dragFraction: Double?
+  private struct Drag {
+    /// The track under the pointer when the drag began.
+    let track: Track
+    var fraction: Double
+  }
+
+  @State private var drag: Drag?
   @State private var isHovering = false
 
+  /// While dragging, the pointer sets the fraction of the track to display. A drag that outlives its
+  /// track has no meaning in the next one.
+  private var dragFraction: Double? {
+    guard let drag, drag.track.isSameItem(as: track) else { return nil }
+    return drag.fraction
+  }
+
   var body: some View {
-    if isPlaying {
-      // Refresh once per second only while the panel is open and playback is active.
-      TimelineView(.periodic(from: .now, by: 1)) { context in
-        row(at: context.date)
-      }
-    } else {
-      // A paused clock needs no timer.
-      row(at: Date())
+    // Refresh once per second only while the panel is open and playback is active. A paused clock
+    // needs no refresh, but a separate view for it would cancel a drag whenever playback stops or
+    // resumes, so use an interval long enough never to fire.
+    TimelineView(.periodic(from: .now, by: isPlaying ? 1 : 86_400)) { context in
+      row(at: context.date)
     }
   }
 
   private func row(at now: Date) -> some View {
     let fraction = dragFraction ?? clock.progress(at: now) ?? 0
     let position = clock.duration.map { $0 * fraction } ?? clock.position(at: now)
+    // The remaining time at the start of the track is the longest label.
+    let longest = "-" + Self.format(clock.duration ?? position)
     return HStack(spacing: 10) {
-      timeLabel(Self.format(position), alignment: .trailing)
+      TimeLabel(text: Self.format(position), longest: longest, alignment: .trailing)
       bar(fraction: fraction)
-      timeLabel(clock.duration.map { "-" + Self.format($0 - position) } ?? "", alignment: .leading)
+      TimeLabel(
+        text: clock.duration.map { "-" + Self.format($0 - position) } ?? "", longest: longest, alignment: .leading)
     }
   }
 
@@ -208,25 +222,17 @@ private struct Scrubber: View {
         DragGesture(minimumDistance: 0)
           .onChanged { value in
             guard clock.duration != nil else { return }
-            dragFraction = min(1, max(0, value.location.x / geometry.size.width))
+            drag = Drag(
+              track: drag?.track ?? track, fraction: min(1, max(0, value.location.x / geometry.size.width)))
           }
           .onEnded { _ in
             if let dragFraction, let duration = clock.duration { onSeek(duration * dragFraction) }
-            dragFraction = nil
+            drag = nil
           }
       )
       .onHover { isHovering = $0 && clock.duration != nil }
     }
     .frame(height: 14)
-  }
-
-  private func timeLabel(_ text: String, alignment: Alignment) -> some View {
-    Text(text)
-      .font(Typography.text(10.5, weight: 500))
-      // Fixed-width digits keep the time labels steady.
-      .monospacedDigit()
-      .foregroundStyle(.white.opacity(0.55))
-      .frame(width: 40, alignment: alignment)
   }
 
   private static func format(_ seconds: TimeInterval) -> String {
@@ -236,6 +242,26 @@ private struct Scrubber: View {
     return hours > 0
       ? String(format: "%d:%02d:%02d", hours, minutes, secs)
       : String(format: "%d:%02d", minutes, secs)
+  }
+}
+
+/// Reserve room for the longest time of the track so the progress bar keeps its width.
+struct TimeLabel: View {
+  let text: String
+  let longest: String
+  let alignment: Alignment
+
+  var body: some View {
+    Text(longest)
+      .hidden()
+      .frame(minWidth: 40)
+      .overlay(alignment: alignment) { Text(text) }
+      .font(Typography.text(10.5, weight: 500))
+      // Fixed-width digits keep the time labels steady.
+      .monospacedDigit()
+      .lineLimit(1)
+      .fixedSize()
+      .foregroundStyle(.white.opacity(0.55))
   }
 }
 

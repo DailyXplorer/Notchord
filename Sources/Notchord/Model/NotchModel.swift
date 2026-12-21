@@ -21,6 +21,8 @@ final class NotchModel {
   @ObservationIgnored private var hoverWork: DispatchWorkItem?
   @ObservationIgnored private var pauseGraceWork: DispatchWorkItem?
   @ObservationIgnored private var inferenceWork: DispatchWorkItem?
+  /// A seek the player has yet to confirm, with the clock it last reported.
+  @ObservationIgnored private var pendingSeek: (work: DispatchWorkItem, reported: PlaybackClock)?
   /// Detect players that report a pause while playback continues.
   @ObservationIgnored private var detector = PlaybackDetector()
 
@@ -28,6 +30,8 @@ final class NotchModel {
   private static let openDelay: TimeInterval = 0.15
   /// Allow a small slip outside the panel during a gesture.
   private static let closeDelay: TimeInterval = 0.25
+  /// Leave a web player time to buffer the new position before giving up on a seek.
+  private static let seekConfirmationDelay: TimeInterval = 3
 
   /// Use a spring when the panel appears or expands.
   static let grow = Animation.spring(response: 0.36, dampingFraction: 0.9)
@@ -38,6 +42,9 @@ final class NotchModel {
   // MARK: Bridge events
 
   func handle(_ event: BridgeEvent) {
+    // Any report carries the player's actual position and replaces the one set by the seek.
+    pendingSeek?.work.cancel()
+    pendingSeek = nil
     switch event {
     case .nowPlaying(let reported, let artworkData):
       failure = nil
@@ -89,12 +96,11 @@ final class NotchModel {
 
   func hoverChanged(_ isHovering: Bool) {
     hoverWork?.cancel()
-    guard state.nowPlaying != nil, isHovering != state.isHovering else { return }
+    guard presentation != .hidden, isHovering != state.isHovering else { return }
     let work = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
-        guard let self else { return }
+        guard let self, self.presentation != .hidden else { return }
         self.mutate { $0.isHovering = isHovering }
-        self.schedulePauseGrace()
       }
     }
     hoverWork = work
@@ -105,23 +111,36 @@ final class NotchModel {
 
   // A web player may report a pause while its position advances. A toggle could restart playback.
   func togglePlayPause() {
-    guard let current = state.nowPlaying else { return }
+    guard presentation != .hidden, let current = state.nowPlaying else { return }
     detector.reset()
     sendCommand?(current.isPlaying ? .pause : .play)
   }
 
-  func next() { sendCommand?(.next) }
-  func previous() { sendCommand?(.previous) }
+  func next() { if presentation != .hidden { sendCommand?(.next) } }
+  func previous() { if presentation != .hidden { sendCommand?(.previous) } }
 
   func seek(to position: TimeInterval) {
-    guard state.nowPlaying != nil else { return }
+    guard presentation != .hidden, let current = state.nowPlaying else { return }
     detector.reset()
     state.seek(to: position, at: Date())
     sendCommand?(.seek(position))
+
+    // The bridge sends nothing when the player ignores a seek, because its state never changed.
+    // During a run of seeks, keep the last reported clock instead of an unconfirmed one.
+    let reported = pendingSeek?.reported ?? current.clock
+    pendingSeek?.work.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        self?.pendingSeek = nil
+        self?.mutate { $0.cancelSeek(restoring: reported) }
+      }
+    }
+    pendingSeek = (work, reported)
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.seekConfirmationDelay, execute: work)
   }
 
   func openSourceApp() {
-    guard let track = state.nowPlaying?.track else { return }
+    guard presentation != .hidden, let track = state.nowPlaying?.track else { return }
     let running = track.sourcePID.flatMap(NSRunningApplication.init(processIdentifier:))
     let url =
       running?.bundleURL
@@ -148,8 +167,7 @@ final class NotchModel {
   }
 
   private func schedulePauseGrace() {
-    // Keep the panel open under the pointer. Restart the countdown when the pointer leaves.
-    guard state.awaitsPauseGrace, !state.isHovering else {
+    guard state.awaitsPauseGrace else {
       pauseGraceWork?.cancel()
       pauseGraceWork = nil
       return
@@ -160,6 +178,6 @@ final class NotchModel {
       MainActor.assumeIsolated { self?.mutate { $0.expirePauseGrace() } }
     }
     pauseGraceWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + NotchState.pauseGrace, execute: work)
+    DispatchQueue.main.asyncAfter(wallDeadline: .now() + NotchState.pauseGrace, execute: work)
   }
 }
