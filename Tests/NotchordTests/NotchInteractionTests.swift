@@ -173,7 +173,11 @@ import Testing
   }
 
   /// A right-click must open the menu because there is no menu bar icon.
-  @Test func rightClickOpensTheAppMenu() async throws {
+  ///
+  /// scripts/test.sh runs this test in its own process. After a real menu closes, the test process
+  /// can exit at any later point with code 0, which hides every test that has not run yet.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["NOTCHORD_MENU_TEST"] != nil))
+  func rightClickOpensTheAppMenu() async throws {
     let (_, window, _) = try await makeExpandedPanel()
     defer { window.close() }
     let host = try #require(window.contentView as? NotchHostingView)
