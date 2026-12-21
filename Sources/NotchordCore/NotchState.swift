@@ -35,9 +35,11 @@ public struct NotchState: Equatable, Sendable {
 
   public mutating func update(nowPlaying: NowPlaying?) {
     if let nowPlaying, !nowPlaying.isPlaying {
-      // Only playback can start a session. A player can resend an old pause on launch,
-      // after a disconnect or with different metadata long after the panel disappeared.
-      if self.nowPlaying?.track.isSameItem(as: nowPlaying.track) != true {
+      // Only playback can start a session. A player can resend an old pause on launch or after a
+      // disconnect, and another player's old pause can surface when the active one quits. A new
+      // track in the same player continues the session, because the user can skip while paused and
+      // some players report a pause while the next track loads.
+      if self.nowPlaying?.track.isSamePlayer(as: nowPlaying.track) != true {
         pauseGraceExpired = true
         isHovering = false
       }

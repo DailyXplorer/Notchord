@@ -190,6 +190,46 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(!state.awaitsPauseGrace)
   }
 
+  @Test func skippingWhilePausedKeepsTheOpenPanel() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    state.isHovering = true
+    state.update(nowPlaying: playing(false))
+    var next = playing(false)
+    next.track.title = "Next"
+    state.update(nowPlaying: next)
+    #expect(state.presentation == .expanded)
+    // The new track still gets a grace period, so an abandoned pause cannot stay on screen.
+    #expect(state.awaitsPauseGrace)
+    state.expirePauseGrace()
+    #expect(state.presentation == .hidden)
+  }
+
+  @Test func aTrackThatStartsWithAPauseKeepsTheOpenPanel() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    state.isHovering = true
+    // Some players report the next track as paused while it loads.
+    var next = playing(false)
+    next.track.title = "Next"
+    state.update(nowPlaying: next)
+    #expect(state.presentation == .expanded)
+    next.isPlaying = true
+    state.update(nowPlaying: next)
+    #expect(state.presentation == .expanded)
+  }
+
+  @Test func anotherPlayersOldPauseCannotTakeOverThePanel() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    state.isHovering = true
+    var voice = playing(false)
+    voice.track = Track(title: "Voice message", sourceBundleID: "net.whatsapp.WhatsApp", sourcePID: 43, clientPID: 43)
+    state.update(nowPlaying: voice)
+    #expect(state.presentation == .hidden)
+    #expect(!state.isHovering)
+  }
+
   @Test func graceDoesNotExpireWhilePlaying() {
     var state = NotchState()
     state.update(nowPlaying: playing(true))

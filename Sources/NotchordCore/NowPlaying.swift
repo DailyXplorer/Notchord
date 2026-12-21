@@ -27,8 +27,12 @@ public struct Track: Equatable, Sendable {
   /// macOS can supply the app name after the first message. A matching process identifies the
   /// source in the meantime.
   public func isSameItem(as other: Track) -> Bool {
-    guard clientPID == other.clientPID, sourcePID == other.sourcePID, title == other.title,
-      artist == other.artist, album == other.album else { return false }
+    isSamePlayer(as: other) && title == other.title && artist == other.artist && album == other.album
+  }
+
+  /// Ignore the track details, which change while the same player stays active.
+  public func isSamePlayer(as other: Track) -> Bool {
+    guard clientPID == other.clientPID, sourcePID == other.sourcePID else { return false }
     return sourcePID != nil || sourceBundleID == other.sourceBundleID
   }
 }
