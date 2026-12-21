@@ -19,6 +19,8 @@ private final class NotchPanel: NSPanel {
     isMovable = false
     isReleasedWhenClosed = false
     animationBehavior = .none
+    // Notchord never becomes the active app, and AppKit hides tooltips in inactive apps by default.
+    allowsToolTipsWhenApplicationIsInactive = true
     overlaySpace = NotchOverlaySpace(panel: self)
   }
 

@@ -38,6 +38,8 @@ import Testing
       .canJoinAllSpaces, .stationary, .canJoinAllApplications, .fullScreenAuxiliary,
     ]))
     #expect(!panel.canBecomeKey && !panel.canBecomeMain)
+    // Notchord never becomes the active app, and AppKit hides tooltips in inactive apps by default.
+    #expect(panel.allowsToolTipsWhenApplicationIsInactive)
 
     // A window on all user desktops can still slide away. Check that the compositor shows it
     // independently of the active desktop, including after playback stops and starts again.
