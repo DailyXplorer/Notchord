@@ -16,6 +16,9 @@ static void readPlaying(dispatch_queue_t queue, void (^reply)(Boolean)) { reply(
 static void readClient(dispatch_queue_t queue, void (^reply)(id)) { reply(nil); }
 static void readPID(dispatch_queue_t queue, void (^reply)(int)) { reply(player); }
 
+static double sought = -1;
+static void seek(double position) { sought = position; }
+
 static Boolean command(uint32_t name, NSDictionary *options) {
   lastCommand = name;
   commands++;
@@ -42,6 +45,7 @@ int main(void) {
     getClient = readClient;
     getPID = readPID;
     sendCommand = command;
+    setElapsed = seek;
     // Read the same JSON lines the app would receive, including the artwork bytes that the bridge
     // omits from its cached message.
     int output[2];
@@ -77,6 +81,38 @@ int main(void) {
     info = song(@"", NO);
     emit();
 
+    // The session drops between two tracks of the same player. Deliver the clicks once it returns,
+    // except a seek, which refers to the previous track.
+    info = @{};
+    emit();
+    commands = 0;
+    handleCommand(@"19 seek 30");
+    handleCommand(@"19 next");
+    check(commands == 0, "The bridge sent a command while no session was active");
+    info = song(@"D", NO);
+    emit();
+    check(commands == 1 && lastCommand == kNextTrack && sought < 0, "A click between two tracks was lost");
+    emit();
+    check(commands == 1, "The bridge repeated a held command");
+
+    // Another player takes over during the gap.
+    info = @{};
+    emit();
+    handleCommand(@"19 next");
+    player++;
+    info = song(@"E", NO);
+    emit();
+    check(commands == 1, "A held command reached a different player");
+
+    // Nothing takes over. The held command must not reach a later session.
+    info = @{};
+    emit();
+    handleCommand(@"20 next");
+    confirmIdle(pendingIdle);
+    info = song(@"F", NO);
+    emit();
+    check(commands == 1, "A held command survived the end of its session");
+
     close(STDOUT_FILENO);
     NSData *data = [[[NSFileHandle alloc] initWithFileDescriptor:output[0] closeOnDealloc:YES] readDataToEndOfFile];
     NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
@@ -99,7 +135,7 @@ int main(void) {
         }
       }
     }
-    check([titles isEqual:@[@"A", @"B", @"B", @"B", @"C", @"Untitled media"]],
+    check([titles isEqual:@[@"A", @"B", @"B", @"B", @"C", @"Untitled media", @"D", @"E", @"", @"F"]],
           "A title was missing, duplicated, or out of order");
     check(received, "The bridge did not resend artwork after an interruption");
     if (!failures) fprintf(stderr, "Bridge tests passed.\n");
