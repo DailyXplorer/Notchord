@@ -62,4 +62,12 @@ public struct NotchState: Equatable, Sendable {
     guard let current = nowPlaying else { return }
     nowPlaying?.clock = current.clock.seeking(to: position, at: now)
   }
+
+  /// Return to the player's own clock after it ignores a seek.
+  public mutating func cancelSeek(restoring reported: PlaybackClock) {
+    guard let current = nowPlaying else { return }
+    nowPlaying?.clock = reported
+    // Inferred playback can expire while the seek is pending. A paused track must stay still.
+    nowPlaying?.clock.rate = current.clock.rate
+  }
 }

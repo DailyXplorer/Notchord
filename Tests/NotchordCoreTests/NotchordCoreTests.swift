@@ -236,6 +236,16 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     state.expirePauseGrace()
     #expect(state.presentation == .compact)
   }
+
+  @Test func cancelingASeekDoesNotRestartAPausedClock() throws {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    let reported = try #require(state.nowPlaying).clock
+    state.seek(to: 150, at: t0)
+    state.update(nowPlaying: playing(false))
+    state.cancelSeek(restoring: reported)
+    #expect(try #require(state.nowPlaying).clock.position(at: t0.addingTimeInterval(30)) == 10)
+  }
 }
 
 @Suite struct PlaybackDetectorTests {

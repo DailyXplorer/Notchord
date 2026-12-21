@@ -98,6 +98,31 @@ struct NotchModelTests {
     #expect(sent == [.pause, .play])
   }
 
+  @Test func aSeekThePlayerIgnoresReturnsToTheReportedPosition() async throws {
+    let model = NotchModel()
+    model.handle(.nowPlaying(track("A"), artwork: nil))
+    // The second seek starts from an unconfirmed position. It must not become the fallback.
+    model.seek(to: 100)
+    model.seek(to: 150)
+    #expect(try #require(model.state.nowPlaying).clock.position(at: Date()) >= 150)
+    try await Task.sleep(for: .seconds(3.3))
+    let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
+    #expect(abs(shown - 15.3) < 1)
+  }
+
+  @Test func aSeekThePlayerConfirmsKeepsItsPosition() async throws {
+    let model = NotchModel()
+    var item = track("A")
+    model.handle(.nowPlaying(item, artwork: nil))
+    model.seek(to: 150)
+    item.clock.elapsed = 149
+    item.clock.measuredAt = Date()
+    model.handle(.nowPlaying(item, artwork: nil))
+    try await Task.sleep(for: .seconds(3.3))
+    let shown = try #require(model.state.nowPlaying).clock.position(at: Date())
+    #expect(abs(shown - 152.3) < 1)
+  }
+
   @Test func aPendingHoverCannotExpandANewSession() async throws {
     let model = NotchModel()
     model.handle(.nowPlaying(track("A"), artwork: nil))
