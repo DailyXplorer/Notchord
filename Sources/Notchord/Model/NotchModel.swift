@@ -14,6 +14,17 @@ final class NotchModel {
 
   var presentation: NotchPresentation { state.presentation }
 
+  /// The user can keep the panel over full-screen apps.
+  var hidesInFullScreen: Bool {
+    didSet {
+      defaults.set(hidesInFullScreen, forKey: Self.hidesInFullScreenKey)
+      concealIfNeeded()
+    }
+  }
+  @ObservationIgnored private var isDisplayFullScreen = false
+  @ObservationIgnored private let defaults: UserDefaults
+  private static let hidesInFullScreenKey = "HidesInFullScreen"
+
   /// Grow the window before the shape starts to animate.
   @ObservationIgnored var onPresentationWillChange: ((NotchPresentation) -> Void)?
   @ObservationIgnored var sendCommand: ((PlayerCommand) -> Void)?
@@ -39,6 +50,22 @@ final class NotchModel {
   /// damping, the bottom of the notch showed through by 2 points for 0.2 seconds.
   static let shrink = Animation.spring(response: 0.3, dampingFraction: 1)
 
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
+  }
+
+  // MARK: Full screen
+
+  func displayFullScreenChanged(_ isFullScreen: Bool) {
+    isDisplayFullScreen = isFullScreen
+    concealIfNeeded()
+  }
+
+  private func concealIfNeeded() {
+    mutate { $0.conceal(isDisplayFullScreen && hidesInFullScreen) }
+  }
+
   // MARK: Bridge events
 
   func handle(_ event: BridgeEvent) {
@@ -63,7 +90,7 @@ final class NotchModel {
       hoverWork?.cancel()
       hoverWork = nil
       artwork = nil
-      mutate { $0 = NotchState() }
+      mutate { $0.update(nowPlaying: nil) }
     }
     scheduleInferenceConfirmation()
     schedulePauseGrace()

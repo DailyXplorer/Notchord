@@ -13,6 +13,8 @@ import Testing
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
   private func makeOverlay(model: NotchModel) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
+    // The controller reads the real display, which can show a full-screen app during the tests.
+    model.hidesInFullScreen = false
     let app = NSApplication.shared
     let existing = Set(app.windows.map(ObjectIdentifier.init))
     let controller = NotchPanelController(model: model, contextMenu: NSMenu())

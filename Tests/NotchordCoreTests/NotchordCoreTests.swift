@@ -237,6 +237,35 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(state.presentation == .compact)
   }
 
+  @Test func aFullScreenAppConcealsTheSessionWithoutEndingIt() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    state.isHovering = true
+    state.conceal(true)
+    #expect(state.presentation == .hidden)
+    #expect(state.hasSession)
+    // The next track must not bring the panel back over the full-screen app.
+    var next = playing()
+    next.track.title = "Next"
+    state.update(nowPlaying: next)
+    #expect(state.presentation == .hidden)
+    // The pointer has moved since. Return in the compact view.
+    state.conceal(false)
+    #expect(state.presentation == .compact)
+  }
+
+  @Test func aPauseStillExpiresBehindAFullScreenApp() {
+    var state = NotchState()
+    state.update(nowPlaying: playing())
+    state.conceal(true)
+    state.update(nowPlaying: playing(false))
+    #expect(state.awaitsPauseGrace)
+    state.expirePauseGrace()
+    state.conceal(false)
+    #expect(state.presentation == .hidden)
+    #expect(!state.hasSession)
+  }
+
   @Test func cancelingASeekDoesNotRestartAPausedClock() throws {
     var state = NotchState()
     state.update(nowPlaying: playing())

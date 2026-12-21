@@ -57,8 +57,15 @@ struct NotchLayout: Equatable {
   }
 }
 
+extension NSScreen {
+  fileprivate var displayID: CGDirectDisplayID {
+    deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? kCGNullDirectDisplay
+  }
+}
+
 /// The display and its notch geometry.
 struct NotchScreen: Equatable {
+  let displayID: CGDirectDisplayID
   let frame: CGRect
   let layout: NotchLayout
 
@@ -71,12 +78,14 @@ struct NotchScreen: Equatable {
       // The gap between the usable areas at the top defines the notch.
       let width = screen.frame.width - left.width - right.width
       return NotchScreen(
+        displayID: screen.displayID,
         frame: screen.frame,
         layout: NotchLayout(notch: CGSize(width: width, height: screen.safeAreaInsets.top)))
     }
     guard let screen = NSScreen.main ?? NSScreen.screens.first else { return nil }
     let menuBarHeight = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
     return NotchScreen(
+      displayID: screen.displayID,
       frame: screen.frame,
       layout: NotchLayout(notch: CGSize(width: 185, height: menuBarHeight), hasPhysicalNotch: false))
   }

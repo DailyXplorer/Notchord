@@ -91,6 +91,7 @@ final class NotchPanelController {
   private var hostingView: NotchHostingView?
   private var settleWork: DispatchWorkItem?
   private var screenObserver: NSObjectProtocol?
+  private var spaceObserver: NSObjectProtocol?
 
   /// Wait for the springs in NotchModel to settle before shrinking the window.
   private static let settleDelay: TimeInterval = 0.7
@@ -106,7 +107,17 @@ final class NotchPanelController {
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.rebuild() }
     }
+    spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.checkFullScreen() }
+    }
     rebuild()
+  }
+
+  private func checkFullScreen() {
+    guard let screen else { return }
+    model.displayFullScreenChanged(FullScreenSpaces.covers(screen.displayID))
   }
 
   /// Anchor the menu just below the notch even when the panel is hidden.
@@ -137,6 +148,8 @@ final class NotchPanelController {
     container.addSubview(hostingView)
     panel.contentView = container
     self.hostingView = hostingView
+    // The panel can move to a display that shows a full-screen app, and Notchord can start on one.
+    checkFullScreen()
     settle(on: model.presentation)
   }
 

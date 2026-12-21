@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops. On displays without a notch, it sits in the middle of the menu bar.
+Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. On displays without a notch, it sits in the middle of the menu bar.
 
 ## Install from source
 
@@ -32,7 +32,7 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Move the pointer away | Collapse the panel |
 | Click or drag the progress bar | Seek if the player reports a duration |
 | Click the cover in the expanded panel | Open the source app |
-| Right-click the panel | Toggle **Open at Login** or quit Notchord |
+| Right-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |
 
 When you pause playback, the bars stop moving and the compact view dims. After one minute of continuous pause, the panel hides even if the pointer is over it. Only resumed playback can bring it back. A paused session reported when Notchord starts stays hidden.
@@ -47,7 +47,7 @@ Available controls depend on the player. If the active player changes just befor
 
 Notchord uses MediaRemote, a private macOS framework. Notchord runs its Objective-C bridge in `/usr/bin/perl` and exchanges messages over two local pipes. A macOS update can break this integration. Reopen Notchord to check the menu for bridge errors.
 
-To keep the player in place during desktop transitions, Notchord uses the private SkyLight framework to put its window on a separate layer. If the required functions are unavailable, the panel still appears on all desktops but may briefly disappear during a swipe.
+To keep the player in place during desktop transitions, Notchord uses the private SkyLight framework to put its window on a separate layer. If the required functions are unavailable, the panel still appears on all desktops but may briefly disappear during a swipe. SkyLight also reports whether a desktop holds a full-screen app. Without that function, the panel stays visible in full screen.
 
 ## Tests
 
