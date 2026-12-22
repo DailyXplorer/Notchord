@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. On displays without a notch, it sits in the middle of the menu bar.
+Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. If no display has a notch, it sits in the middle of the main display's menu bar.
 
 ## Install from source
 
