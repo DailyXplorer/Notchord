@@ -49,12 +49,23 @@ struct NotchView: View {
         EmptyView()
       case .compact:
         CompactContent(nowPlaying: nowPlaying, artwork: model.artwork, layout: layout)
+          // VoiceOver has no pointer to hover with. Present the compact view as a button.
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel([nowPlaying.track.title, nowPlaying.track.artist].filter { !$0.isEmpty }.joined(separator: ", "))
+          .accessibilityValue(nowPlaying.isPlaying ? "Playing" : "Paused")
+          .accessibilityHint("Shows the playback controls")
+          .accessibilityAddTraits(.isButton)
+          .accessibilityAction { model.hoverChanged(true) }
           .transition(.opacity)
       case .expanded:
         ExpandedContent(model: model, nowPlaying: nowPlaying, layout: layout)
           // If a collapse is interrupted, SwiftUI can reuse the outgoing panel. Animate its
           // entrance but replace the title and cover together without a crossfade.
           .transaction { $0.animation = nil }
+          // The pointer never leaves a panel that VoiceOver opened, so give it a way to close.
+          .accessibilityElement(children: .contain)
+          .accessibilityLabel("Playback controls")
+          .accessibilityAction(named: "Hide the playback controls") { model.hoverChanged(false) }
           .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
       }
     }
@@ -97,6 +108,7 @@ private struct ExpandedContent: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .help("Open the app playing this track")
+        .accessibilityLabel("Open the app playing this track")
 
         VStack(alignment: .leading, spacing: 3) {
           // A new identity restarts the scroll from the first word of the new track.
@@ -171,7 +183,7 @@ private struct Scrubber: View {
   let track: Track
   let clock: PlaybackClock
   let isPlaying: Bool
-  let onSeek: (TimeInterval) -> Void
+  let onSeek: @MainActor (TimeInterval) -> Void
 
   private struct Drag {
     /// The track under the pointer when the drag began.
@@ -208,6 +220,16 @@ private struct Scrubber: View {
       bar(fraction: fraction)
       TimeLabel(
         text: clock.duration.map { "-" + Self.format($0 - position) } ?? "", longest: longest, alignment: .leading)
+    }
+    // VoiceOver reads and adjusts a standard slider instead of a drawing between two labels.
+    .accessibilityRepresentation {
+      if let duration = clock.duration {
+        Slider(value: Binding(get: { position }, set: onSeek), in: 0...duration) { Text("Position") }
+          .accessibilityValue("\(Self.format(position)) of \(Self.format(duration))")
+          .accessibilityAddTraits(.updatesFrequently)
+      } else {
+        Text("Position").accessibilityValue(Self.format(position))
+      }
     }
   }
 

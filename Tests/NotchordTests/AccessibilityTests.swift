@@ -89,4 +89,43 @@ import Testing
     if let bars = view as? EqualizerLayerView { return bars }
     return view.subviews.lazy.compactMap { equalizer(in: $0) }.first
   }
+
+  // MARK: VoiceOver
+
+  /// Find an element by role in the tree that VoiceOver reads. SwiftUI's elements answer the
+  /// accessibility messages without declaring the protocol, so send the messages dynamically.
+  private func element(_ role: NSAccessibility.Role, in root: AnyObject) -> AnyObject? {
+    if let found = root.accessibilityRole?(), found == role { return root }
+    guard let children = root.accessibilityChildren?() else { return nil }
+    return children.lazy.compactMap { element(role, in: $0 as AnyObject) }.first
+  }
+
+  @Test func voiceOverOpensThePanelSeeksAndClosesIt() async throws {
+    let (model, window, host) = try await makePanel()
+    defer { window.close() }
+    var positions: [TimeInterval] = []
+    model.sendCommand = { if case .seek(let position) = $0 { positions.append(position) } }
+    // VoiceOver sets this attribute. SwiftUI builds the tree only once an assistive app asks for it.
+    // The attribute has no counterpart in the current protocol, so send the older message.
+    NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    try await Task.sleep(for: .milliseconds(200))
+
+    let compact = try #require(element(.button, in: host))
+    #expect(compact.accessibilityLabel?() == "Track, Artist")
+    #expect(compact.accessibilityPerformPress?() == true)
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(model.presentation == .expanded)
+
+    let slider = try #require(element(.slider, in: host))
+    #expect(slider.accessibilityLabel?() == "Position")
+    #expect(slider.accessibilityPerformIncrement?() == true)
+    #expect(positions.count == 1)
+    #expect((positions.first ?? 0) > 11)
+
+    let controls = try #require(host.accessibilityChildren()?.first) as AnyObject
+    let actions = try #require(controls.accessibilityCustomActions?())
+    #expect(actions.first?.handler?() == true)
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(model.presentation == .compact)
+  }
 }

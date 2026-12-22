@@ -38,6 +38,8 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 
 A title that does not fit scrolls. If **Reduce motion** is on in System Settings, long titles are cut, the bars stay still, and the panel fades between its two sizes.
 
+With VoiceOver, press the compact view to open the panel. The progress bar works as a slider, and the **Hide the playback controls** action closes the panel.
+
 When you pause playback, the bars stop moving and the compact view dims. After one minute of continuous pause, the panel hides even if the pointer is over it. Only resumed playback can bring it back. A paused session reported when Notchord starts stays hidden.
 
 ## Privacy and player support
