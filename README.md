@@ -60,7 +60,7 @@ To keep the player in place during desktop transitions, Notchord uses the privat
 ./scripts/test.sh
 ```
 
-The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone.
+The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone. GitHub Actions runs the same script and builds the app for each pull request.
 
 For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. It can simulate large covers, brief session dropouts, and incorrect pause reports.
 
