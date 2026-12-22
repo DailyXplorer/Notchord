@@ -224,7 +224,7 @@ private struct Scrubber: View {
     // VoiceOver reads and adjusts a standard slider instead of a drawing between two labels.
     .accessibilityRepresentation {
       if let duration = clock.duration {
-        Slider(value: Binding(get: { position }, set: onSeek), in: 0...duration) { Text("Position") }
+        Slider(value: Binding(get: { position }, set: { onSeek($0) }), in: 0...duration) { Text("Position") }
           .accessibilityValue("\(Self.format(position)) of \(Self.format(duration))")
           .accessibilityAddTraits(.updatesFrequently)
       } else {
