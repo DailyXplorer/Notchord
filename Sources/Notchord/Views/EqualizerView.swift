@@ -9,26 +9,37 @@ import SwiftUI
 ///
 /// The bars are decorative. They require no access to system audio.
 struct EqualizerView: NSViewRepresentable {
-  var isAnimating: Bool
+  var isPlaying: Bool
   var tint: Color
 
   func makeNSView(context: Context) -> EqualizerLayerView { EqualizerLayerView() }
 
   func updateNSView(_ view: EqualizerLayerView, context: Context) {
-    view.update(isAnimating: isAnimating, color: NSColor(tint))
+    let motion: EqualizerLayerView.Motion =
+      !isPlaying ? .resting : context.environment.accessibilityReduceMotion ? .still : .bouncing
+    view.update(motion, color: NSColor(tint))
   }
 }
 
 final class EqualizerLayerView: NSView {
+  enum Motion {
+    /// Playback is paused.
+    case resting
+    /// Uneven heights show playback without movement.
+    case still
+    case bouncing
+  }
+
   private static let barCount = 4
   /// Relative height of each bar while paused.
   private static let restingScale: CGFloat = 0.28
+  private static let stillScales: [CGFloat] = [0.55, 1, 0.7, 0.4]
   /// Different periods keep the bars from moving in lockstep.
   private static let periods: [CFTimeInterval] = [0.94, 0.72, 1.08, 0.83]
   private static let animationKey = "bounce"
 
   private let bars: [CALayer] = (0..<EqualizerLayerView.barCount).map { _ in CALayer() }
-  private var isAnimating = false
+  private var motion = Motion.resting
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -44,13 +55,17 @@ final class EqualizerLayerView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-  func update(isAnimating: Bool, color: NSColor) {
+  func update(_ motion: Motion, color: NSColor) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    for bar in bars { bar.backgroundColor = color.cgColor }
+    for (index, bar) in bars.enumerated() {
+      bar.backgroundColor = color.cgColor
+      let scale = motion == .still ? Self.stillScales[index % Self.stillScales.count] : Self.restingScale
+      bar.transform = CATransform3DMakeScale(1, scale, 1)
+    }
     CATransaction.commit()
-    guard isAnimating != self.isAnimating else { return }
-    self.isAnimating = isAnimating
+    guard motion != self.motion else { return }
+    self.motion = motion
     applyAnimations()
   }
 
@@ -80,7 +95,7 @@ final class EqualizerLayerView: NSView {
   private func applyAnimations() {
     for (index, bar) in bars.enumerated() {
       bar.removeAnimation(forKey: Self.animationKey)
-      guard isAnimating, window != nil else { continue }
+      guard motion == .bouncing, window != nil else { continue }
       let animation = CAKeyframeAnimation(keyPath: "transform.scale.y")
       animation.values = [0.3, 1.0, 0.5, 0.85, 0.3]
       animation.keyTimes = [0, 0.3, 0.55, 0.8, 1]
