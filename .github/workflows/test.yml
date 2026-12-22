@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner image reduces motion, which would skip the test of the moving bars.
+      - name: Allow motion
+        run: defaults write com.apple.universalaccess reduceMotion -bool false
       - name: Test
         run: ./scripts/test.sh --no-parallel
       # The tests do not compile the icons or the bridge that ships in the app.

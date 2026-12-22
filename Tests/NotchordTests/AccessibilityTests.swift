@@ -9,13 +9,13 @@ import Testing
 @Suite(.serialized) struct AccessibilityTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
-  private func makePanel(reduceMotion: Bool = false) async throws -> (NotchModel, NSWindow, NSView) {
+  private func makePanel(title: String = "Track", reduceMotion: Bool = false) async throws -> (NotchModel, NSWindow, NSView) {
     _ = NSApplication.shared
     let model = NotchModel()
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
+          track: Track(title: title, artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))
@@ -69,7 +69,7 @@ import Testing
     let (model, window, host) = try await makePanel(reduceMotion: true)
     defer { window.close() }
     func barHeights() throws -> [CGFloat] {
-      let bars = try #require(equalizer(in: host)?.layer?.sublayers)
+      let bars = try #require(host.first(EqualizerLayerView.self)?.layer?.sublayers)
       return bars.compactMap { $0.presentation()?.transform.m22 }
     }
     let playing = try barHeights()
@@ -85,9 +85,29 @@ import Testing
     #expect(try barHeights() != playing)
   }
 
-  private func equalizer(in view: NSView) -> EqualizerLayerView? {
-    if let bars = view as? EqualizerLayerView { return bars }
-    return view.subviews.lazy.compactMap { equalizer(in: $0) }.first
+  @Test func onlyATitleThatDoesNotFitScrolls() async throws {
+    let long = "A deliberately long track title to check how the panel shows text"
+    for (title, reduceMotion) in [("Track", false), (long, true)] {
+      let (model, window, host) = try await makePanel(title: title, reduceMotion: reduceMotion)
+      defer { window.close() }
+      model.hoverChanged(true)
+      try await Task.sleep(for: .milliseconds(800))
+      #expect(model.presentation == .expanded)
+      #expect(host.first(MarqueeLayerView.self) == nil)
+    }
+
+    let (model, window, host) = try await makePanel(title: long)
+    defer { window.close() }
+    model.hoverChanged(true)
+    try await Task.sleep(for: .milliseconds(800))
+    let marquee = try #require(host.first(MarqueeLayerView.self))
+    // Check the rendered position. An installed animation can still be frozen.
+    #expect(marquee.strip.presentation()?.transform.m41 == 0)
+    try await Task.sleep(for: .seconds(2.5))
+    let first = try #require(marquee.strip.presentation()).transform.m41
+    try await Task.sleep(for: .milliseconds(500))
+    let second = try #require(marquee.strip.presentation()).transform.m41
+    #expect(first < 0 && second < first)
   }
 
   // MARK: VoiceOver
