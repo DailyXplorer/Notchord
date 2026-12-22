@@ -13,6 +13,8 @@ import Testing
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
   private func makeOverlay(model: NotchModel) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
+    // The controller reads the real display, which can show a full-screen app during the tests.
+    model.hidesInFullScreen = false
     let app = NSApplication.shared
     let existing = Set(app.windows.map(ObjectIdentifier.init))
     let controller = NotchPanelController(model: model, contextMenu: NSMenu())
@@ -68,19 +70,11 @@ import Testing
       isPlaying: true)
     model.handle(.nowPlaying(item, artwork: nil))
 
-    func equalizer(in view: NSView) -> EqualizerLayerView? {
-      if let bars = view as? EqualizerLayerView { return bars }
-      for child in view.subviews {
-        if let bars = equalizer(in: child) { return bars }
-      }
-      return nil
-    }
-
     for expanded in [false, true, false] {
       host.onHover?(expanded)
       try await Task.sleep(for: .seconds(1))
       #expect(model.presentation == (expanded ? .expanded : .compact))
-      let bars = try #require(equalizer(in: host)?.layer?.sublayers)
+      let bars = try #require(find(EqualizerLayerView.self, in: host)?.layer?.sublayers)
       // Check the rendered heights. An installed animation can still be frozen.
       let before = bars.compactMap { $0.presentation()?.transform.m22 }
       try await Task.sleep(for: .milliseconds(140))
@@ -91,7 +85,15 @@ import Testing
     }
   }
 
-  private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
+  private func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+    if let match = view as? View { return match }
+    for child in view.subviews {
+      if let match = find(type, in: child) { return match }
+    }
+    return nil
+  }
+
+  private func makeExpandedPanel(title: String = "Track") async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
     _ = NSApplication.shared
     let model = NotchModel()
     let sent = SentCommands()
@@ -99,7 +101,7 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
+          track: Track(title: title, artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))
@@ -237,6 +239,53 @@ import Testing
     #expect(sent().count == 1)
     try await Task.sleep(for: .milliseconds(500))
     #expect(model.presentation == .compact)
+  }
+
+  @Test func onlyATitleThatDoesNotFitScrolls() async throws {
+    let (_, short, _) = try await makeExpandedPanel()
+    defer { short.close() }
+    let shortContent = try #require(short.contentView)
+    #expect(find(MarqueeLayerView.self, in: shortContent) == nil)
+
+    let (_, window, _) = try await makeExpandedPanel(
+      title: "A deliberately long track title to check how the panel shows text")
+    defer { window.close() }
+    let content = try #require(window.contentView)
+    let marquee = try #require(find(MarqueeLayerView.self, in: content))
+    // Check the rendered position. An installed animation can still be frozen.
+    #expect(marquee.strip.presentation()?.transform.m41 == 0)
+    try await Task.sleep(for: .seconds(2.5))
+    let first = try #require(marquee.strip.presentation()).transform.m41
+    try await Task.sleep(for: .milliseconds(500))
+    let second = try #require(marquee.strip.presentation()).transform.m41
+    #expect(first < 0 && second < first)
+  }
+
+  /// Send a two-finger scroll in three steps, as the system does with natural scrolling turned off.
+  private func scroll(_ host: NotchHostingView, dx: Int32, momentum: Bool = false) throws {
+    for (phase, step) in [(CGScrollPhase.began, 0), (.changed, dx), (.ended, 0)] {
+      let event = try #require(
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: step, wheel3: 0))
+      event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+      event.setIntegerValueField(
+        momentum ? .scrollWheelEventMomentumPhase : .scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+      host.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+    }
+  }
+
+  @Test func aSwipeOverThePanelChangesTheTrack() async throws {
+    let (model, window, sent) = try await makeExpandedPanel()
+    defer { window.close() }
+    let host = try #require(window.contentView as? NotchHostingView)
+    host.onSwipe = { model.swiped($0) }
+    // With natural scrolling off, fingers that move left report a positive distance.
+    try scroll(host, dx: 200)
+    #expect(sent().map(\.wireLine) == ["next"])
+    // The momentum that follows a swipe must not skip another track.
+    try scroll(host, dx: 200, momentum: true)
+    #expect(sent().map(\.wireLine) == ["next"])
+    try scroll(host, dx: -200)
+    #expect(sent().map(\.wireLine) == ["next", "previous"])
   }
 
   /// A right-click must open the menu because there is no menu bar icon.

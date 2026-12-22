@@ -89,17 +89,14 @@ private struct ExpandedContent: View {
         .help("Open the app playing this track")
 
         VStack(alignment: .leading, spacing: 3) {
-          Text(nowPlaying.track.title)
-            .font(Typography.title(15))
-            .foregroundStyle(.white)
+          // A new identity restarts the scroll from the first word of the new track.
+          MarqueeText(text: nowPlaying.track.title, font: Typography.title(15), color: .white)
+            .id(nowPlaying.track.title)
           if !subtitle.isEmpty {
-            Text(subtitle)
-              .font(Typography.text(12.5))
-              .foregroundStyle(.white.opacity(0.6))
+            MarqueeText(text: subtitle, font: Typography.text(12.5), color: .white.opacity(0.6))
+              .id(subtitle)
           }
         }
-        .lineLimit(1)
-        .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
 
         EqualizerView(isAnimating: nowPlaying.isPlaying, tint: model.artwork?.tint ?? .white)

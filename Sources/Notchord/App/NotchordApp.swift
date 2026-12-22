@@ -64,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(status)
     menu.addItem(.separator())
 
+    let hideInFullScreen = NSMenuItem(
+      title: "Hide in Full Screen", action: #selector(toggleHideInFullScreen), keyEquivalent: "")
+    hideInFullScreen.target = self
+    hideInFullScreen.state = model.hidesInFullScreen ? .on : .off
+    menu.addItem(hideInFullScreen)
+
     let launchAtLogin = NSMenuItem(title: "Open at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     launchAtLogin.target = self
     launchAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -76,10 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private var statusLine: String {
     if let failure = model.failure { return failure }
-    guard model.presentation != .hidden, let nowPlaying = model.state.nowPlaying else { return "Nothing playing" }
+    guard model.state.hasSession, let nowPlaying = model.state.nowPlaying else { return "Nothing playing" }
     let track = nowPlaying.track
     return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
   }
+
+  @objc private func toggleHideInFullScreen() { model.hidesInFullScreen.toggle() }
 
   @objc private func toggleLaunchAtLogin() {
     do {

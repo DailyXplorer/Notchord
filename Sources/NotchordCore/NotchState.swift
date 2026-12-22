@@ -16,6 +16,8 @@ public struct NotchState: Equatable, Sendable {
   public var isHovering = false
   /// Hide an abandoned track after the pause grace period expires.
   public private(set) var pauseGraceExpired = false
+  /// A full-screen app covers the display. The session continues out of sight.
+  public private(set) var isConcealed = false
 
   /// How long a paused track stays visible.
   public static let pauseGrace: TimeInterval = 60
@@ -23,8 +25,14 @@ public struct NotchState: Equatable, Sendable {
   public init() {}
 
   public var presentation: NotchPresentation {
-    guard let nowPlaying, nowPlaying.isPlaying || !pauseGraceExpired else { return .hidden }
+    guard hasSession, !isConcealed else { return .hidden }
     return isHovering ? .expanded : .compact
+  }
+
+  /// Whether there is something to show, even if a full-screen app conceals it.
+  public var hasSession: Bool {
+    guard let nowPlaying else { return false }
+    return nowPlaying.isPlaying || !pauseGraceExpired
   }
 
   /// Count down only while paused and before the grace period expires.
@@ -55,6 +63,12 @@ public struct NotchState: Equatable, Sendable {
     pauseGraceExpired = true
     // A hidden window may never receive a mouse exit. Resume in the compact view.
     isHovering = false
+  }
+
+  public mutating func conceal(_ isConcealed: Bool) {
+    self.isConcealed = isConcealed
+    // A hidden window may never receive a mouse exit. Return in the compact view.
+    if isConcealed { isHovering = false }
   }
 
   /// Reflect a seek immediately while waiting for the player to confirm it.
