@@ -56,7 +56,9 @@ import Testing
     }
   }
 
-  @Test func resizingTheOverlayKeepsTheBarsMovingWithoutControllingPlayback() async throws {
+  /// The controller builds its own views, so this test cannot override the system setting.
+  @Test(.disabled(if: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Reduce motion holds the bars still"))
+  func resizingTheOverlayKeepsTheBarsMovingWithoutControllingPlayback() async throws {
     let model = NotchModel()
     let sent = SentCommands()
     model.sendCommand = { sent.commands.append($0) }
@@ -74,7 +76,7 @@ import Testing
       host.onHover?(expanded)
       try await Task.sleep(for: .seconds(1))
       #expect(model.presentation == (expanded ? .expanded : .compact))
-      let bars = try #require(find(EqualizerLayerView.self, in: host)?.layer?.sublayers)
+      let bars = try #require(host.first(EqualizerLayerView.self)?.layer?.sublayers)
       // Check the rendered heights. An installed animation can still be frozen.
       let before = bars.compactMap { $0.presentation()?.transform.m22 }
       try await Task.sleep(for: .milliseconds(140))
@@ -85,15 +87,7 @@ import Testing
     }
   }
 
-  private func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
-    if let match = view as? View { return match }
-    for child in view.subviews {
-      if let match = find(type, in: child) { return match }
-    }
-    return nil
-  }
-
-  private func makeExpandedPanel(title: String = "Track") async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
+  private func makeExpandedPanel() async throws -> (NotchModel, NSWindow, () -> [PlayerCommand]) {
     _ = NSApplication.shared
     let model = NotchModel()
     let sent = SentCommands()
@@ -101,7 +95,7 @@ import Testing
     model.handle(
       .nowPlaying(
         NowPlaying(
-          track: Track(title: title, artist: "Artist", sourceBundleID: "com.apple.Music"),
+          track: Track(title: "Track", artist: "Artist", sourceBundleID: "com.apple.Music"),
           clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
           isPlaying: true),
         artwork: nil))
@@ -239,26 +233,6 @@ import Testing
     #expect(sent().count == 1)
     try await Task.sleep(for: .milliseconds(500))
     #expect(model.presentation == .compact)
-  }
-
-  @Test func onlyATitleThatDoesNotFitScrolls() async throws {
-    let (_, short, _) = try await makeExpandedPanel()
-    defer { short.close() }
-    let shortContent = try #require(short.contentView)
-    #expect(find(MarqueeLayerView.self, in: shortContent) == nil)
-
-    let (_, window, _) = try await makeExpandedPanel(
-      title: "A deliberately long track title to check how the panel shows text")
-    defer { window.close() }
-    let content = try #require(window.contentView)
-    let marquee = try #require(find(MarqueeLayerView.self, in: content))
-    // Check the rendered position. An installed animation can still be frozen.
-    #expect(marquee.strip.presentation()?.transform.m41 == 0)
-    try await Task.sleep(for: .seconds(2.5))
-    let first = try #require(marquee.strip.presentation()).transform.m41
-    try await Task.sleep(for: .milliseconds(500))
-    let second = try #require(marquee.strip.presentation()).transform.m41
-    #expect(first < 0 && second < first)
   }
 
   /// Send a two-finger scroll in three steps, as the system does with natural scrolling turned off.

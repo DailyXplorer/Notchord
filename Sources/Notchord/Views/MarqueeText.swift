@@ -27,8 +27,8 @@ struct MarqueeText: View {
       .overlay {
         if scrolls { ScrollingLine(line: line, scale: displayScale) }
       }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(text)
+      // Present one text, whichever copies are on screen.
+      .accessibilityRepresentation { Text(text) }
   }
 
   private var line: some View { Text(text).font(font).foregroundStyle(color).lineLimit(1) }

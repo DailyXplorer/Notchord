@@ -71,8 +71,8 @@ struct NotchScreen: Equatable {
 
   /// Prefer a built-in display with a notch. When the lid is closed or no display has a notch, use
   /// the height of the main display's menu bar.
-  static func current() -> NotchScreen? {
-    if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }),
+  static func current(in screens: [NSScreen] = NSScreen.screens) -> NotchScreen? {
+    if let screen = screens.first(where: { $0.safeAreaInsets.top > 0 }),
       let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea
     {
       // The gap between the usable areas at the top defines the notch.
@@ -82,7 +82,9 @@ struct NotchScreen: Equatable {
         frame: screen.frame,
         layout: NotchLayout(notch: CGSize(width: width, height: screen.safeAreaInsets.top)))
     }
-    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return nil }
+    // The first screen is the main display in System Settings. NSScreen.main follows the keyboard focus
+    // instead, so the panel would land on whichever display was in use.
+    guard let screen = screens.first else { return nil }
     let menuBarHeight = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
     return NotchScreen(
       displayID: screen.displayID,

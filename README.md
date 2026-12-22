@@ -10,7 +10,7 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
   <img src="docs/expanded-paused.png" width="48%" alt="Moonlight No. 1 by zero-project paused at 2:52, with the play button visible">
 </p>
 
-Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. On displays without a notch, it sits in the middle of the menu bar.
+Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. If no display has a notch, it sits in the middle of the main display's menu bar.
 
 ## Install from source
 
@@ -36,7 +36,9 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Right-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |
 
-A title that does not fit scrolls, unless **Reduce motion** is on in System Settings.
+A title that does not fit scrolls. If **Reduce motion** is on in System Settings, long titles are cut, the bars stay still, and the panel fades between its two sizes.
+
+With VoiceOver, press the compact view to open the panel. The progress bar works as a slider, and the **Hide the playback controls** action closes the panel.
 
 When you pause playback, the bars stop moving and the compact view dims. After one minute of continuous pause, the panel hides even if the pointer is over it. Only resumed playback can bring it back. A paused session reported when Notchord starts stays hidden.
 
@@ -58,7 +60,7 @@ To keep the player in place during desktop transitions, Notchord uses the privat
 ./scripts/test.sh
 ```
 
-The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone.
+The test suite checks the Objective-C bridge with simulated player responses, then runs the Swift tests for playback, gestures, and controls. It leaves your active player alone. GitHub Actions runs the same script and builds the app for each pull request.
 
 For manual testing, the [silent test player](scripts/fake-player.swift) publishes a Now Playing session to macOS. It can simulate large covers, brief session dropouts, and incorrect pause reports.
 

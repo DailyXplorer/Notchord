@@ -6,14 +6,28 @@ struct NotchView: View {
   let model: NotchModel
   let layout: NotchLayout
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   var body: some View {
     let presentation = model.presentation
+    ZStack(alignment: .top) {
+      panel(for: presentation)
+        // With a new identity for each state, two still shapes crossfade instead of one that moves.
+        .id(reduceMotion ? presentation : nil)
+        .transition(.opacity)
+    }
+    // Keep the canvas fixed and the shape centered on the notch at the top of the screen.
+    .frame(width: layout.canvas.width, height: layout.canvas.height, alignment: .top)
+    // The panel deliberately occupies the area that the safe insets exclude.
+    .ignoresSafeArea()
+  }
+
+  private func panel(for presentation: NotchPresentation) -> some View {
     let rect = layout.rect(for: presentation)
-    let canvas = layout.canvas
     let topRadius = layout.topRadius(for: presentation)
     let shape = NotchShape(topRadius: topRadius, bottomRadius: layout.bottomRadius(for: presentation))
 
-    ZStack(alignment: .topLeading) {
+    return ZStack(alignment: .topLeading) {
       shape.fill(.black)
       content(for: presentation)
         // Keep content clear of the concave corners.
@@ -24,11 +38,7 @@ struct NotchView: View {
     .clipShape(shape)
     // Only a physical notch can hide the idle shape. On other displays, make it transparent.
     .opacity(presentation == .hidden && !layout.hasPhysicalNotch ? 0 : 1)
-    // Keep the canvas fixed and the shape centered on the notch at the top of the screen.
-    .offset(x: rect.midX - canvas.midX)
-    .frame(width: canvas.width, height: canvas.height, alignment: .top)
-    // The panel deliberately occupies the area that the safe insets exclude.
-    .ignoresSafeArea()
+    .offset(x: rect.midX - layout.canvas.midX)
   }
 
   @ViewBuilder
@@ -39,12 +49,23 @@ struct NotchView: View {
         EmptyView()
       case .compact:
         CompactContent(nowPlaying: nowPlaying, artwork: model.artwork, layout: layout)
+          // VoiceOver has no pointer to hover with. Present the compact view as a button.
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel([nowPlaying.track.title, nowPlaying.track.artist].filter { !$0.isEmpty }.joined(separator: ", "))
+          .accessibilityValue(nowPlaying.isPlaying ? "Playing" : "Paused")
+          .accessibilityHint("Shows the playback controls")
+          .accessibilityAddTraits(.isButton)
+          .accessibilityAction { model.hoverChanged(true) }
           .transition(.opacity)
       case .expanded:
         ExpandedContent(model: model, nowPlaying: nowPlaying, layout: layout)
           // If a collapse is interrupted, SwiftUI can reuse the outgoing panel. Animate its
           // entrance but replace the title and cover together without a crossfade.
           .transaction { $0.animation = nil }
+          // The pointer never leaves a panel that VoiceOver opened, so give it a way to close.
+          .accessibilityElement(children: .contain)
+          .accessibilityLabel("Playback controls")
+          .accessibilityAction(named: "Hide the playback controls") { model.hoverChanged(false) }
           .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
       }
     }
@@ -62,7 +83,7 @@ private struct CompactContent: View {
       ArtworkView(artwork: artwork, size: layout.artworkSide, cornerRadius: 5)
         .frame(width: layout.leftWing)
       Color.clear.frame(width: layout.notch.width)
-      EqualizerView(isAnimating: nowPlaying.isPlaying, tint: artwork?.tint ?? .white)
+      EqualizerView(isPlaying: nowPlaying.isPlaying, tint: artwork?.tint ?? .white)
         .frame(width: NotchLayout.equalizerSize.width, height: NotchLayout.equalizerSize.height)
         .frame(width: layout.rightWing)
     }
@@ -87,6 +108,7 @@ private struct ExpandedContent: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .help("Open the app playing this track")
+        .accessibilityLabel("Open the app playing this track")
 
         VStack(alignment: .leading, spacing: 3) {
           // A new identity restarts the scroll from the first word of the new track.
@@ -99,7 +121,7 @@ private struct ExpandedContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        EqualizerView(isAnimating: nowPlaying.isPlaying, tint: model.artwork?.tint ?? .white)
+        EqualizerView(isPlaying: nowPlaying.isPlaying, tint: model.artwork?.tint ?? .white)
           .frame(width: 17, height: 15)
           .opacity(nowPlaying.isPlaying ? 1 : 0.5)
       }
@@ -161,7 +183,7 @@ private struct Scrubber: View {
   let track: Track
   let clock: PlaybackClock
   let isPlaying: Bool
-  let onSeek: (TimeInterval) -> Void
+  let onSeek: @MainActor (TimeInterval) -> Void
 
   private struct Drag {
     /// The track under the pointer when the drag began.
@@ -198,6 +220,16 @@ private struct Scrubber: View {
       bar(fraction: fraction)
       TimeLabel(
         text: clock.duration.map { "-" + Self.format($0 - position) } ?? "", longest: longest, alignment: .leading)
+    }
+    // VoiceOver reads and adjusts a standard slider instead of a drawing between two labels.
+    .accessibilityRepresentation {
+      if let duration = clock.duration {
+        Slider(value: Binding(get: { position }, set: { onSeek($0) }), in: 0...duration) { Text("Position") }
+          .accessibilityValue("\(Self.format(position)) of \(Self.format(duration))")
+          .accessibilityAddTraits(.updatesFrequently)
+      } else {
+        Text("Position").accessibilityValue(Self.format(position))
+      }
     }
   }
 
@@ -291,9 +323,11 @@ private struct IconButton: View {
 
 /// Shrink the control slightly on press.
 private struct PressScaleButtonStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .scaleEffect(configuration.isPressed ? 0.9 : 1)
+      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
       .opacity(configuration.isPressed ? 0.7 : 1)
       .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
   }
