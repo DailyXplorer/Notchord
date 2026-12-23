@@ -36,7 +36,7 @@ The script builds and signs Notchord, installs it in `/Applications`, and launch
 
 To build without installing, run `./scripts/build-app.sh`. You'll find the app in `dist/Notchord.app`. Both scripts use an Apple Development certificate if one is available. Otherwise, they sign the app ad hoc. To force ad hoc signing, set `NOTCHORD_SIGN_IDENTITY=-` before the command.
 
-To publish a release, set the version in [Info.plist](Support/Info.plist) and push a matching tag, such as `v1.0.0`. GitHub Actions tests and builds the app for Apple silicon and Intel, then publishes the download.
+To publish a release, set the version in [Info.plist](Support/Info.plist) and push a matching tag, such as `v1.0.0`, or publish a release with that tag on GitHub. GitHub Actions tests and builds the app for Apple silicon and Intel, then adds the download to the release.
 
 ## Controls
 
