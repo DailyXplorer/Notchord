@@ -29,4 +29,8 @@ pkill -x Notchord; sleep 1; ditto /Applications/Notchord.app "$T/Downloads/Notch
 old=$(pgrep -x Notchord); "$T/link/scripts/install.sh" | tail -1; sleep 3
 expect "only the new copy runs" "$(running)" /Applications/Notchord.app/Contents/MacOS/Notchord
 expect "the process is new" "$([ "$(pgrep -x Notchord)" != "$old" ] && echo yes)" yes
+echo "== install.sh after the running app was deleted"
+old=$(pgrep -x Notchord); rm -rf /Applications/Notchord.app; "$T/link/scripts/install.sh" | tail -1; sleep 1
+expect "only the new copy runs after a deletion" "$(running)" /Applications/Notchord.app/Contents/MacOS/Notchord
+expect "the deleted copy is gone" "$([ "$(pgrep -x Notchord)" != "$old" ] && echo yes)" yes
 finish

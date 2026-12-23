@@ -10,12 +10,15 @@ is_notchord() {
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" == "com.local.notchord" ]]
 }
 
-# Print the process of each running copy, whichever folder the user opened it from.
+# Print the process of each running copy, whichever folder the user opened it from. A copy opened from
+# /Applications still runs after the user deletes the app there.
 running_copies() {
   local pid path bundle
   while read -r pid path; do
     bundle="${path%/Contents/MacOS/Notchord}"
-    if [[ "$bundle" != "$path" ]] && is_notchord "$bundle"; then echo "$pid"; fi
+    if [[ "$bundle" == "$INSTALLED" ]] || { [[ "$bundle" != "$path" ]] && is_notchord "$bundle"; }; then
+      echo "$pid"
+    fi
   done < <(ps -axww -o pid=,comm=)
 }
 
