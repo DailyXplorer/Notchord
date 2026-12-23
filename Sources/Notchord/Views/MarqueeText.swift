@@ -13,8 +13,8 @@ struct MarqueeText: View {
   @State private var textWidth: CGFloat = 0
   @State private var availableWidth: CGFloat = 0
 
-  /// `ImageRenderer` returns an empty picture beyond this width. Cut the few titles that long, such as
-  /// a whole post, instead of scrolling them.
+  /// `ImageRenderer` returns an empty picture beyond about this width. Cut the few titles that long,
+  /// such as a whole post, instead of scrolling them.
   private static let maxPixelWidth: CGFloat = 16_384
 
   var body: some View {

@@ -57,7 +57,8 @@ public enum BridgeEvent: Equatable, Sendable {
   /// A web page can supply a whole post as the title. The panel has room for a single line, so the
   /// text after a line break would never appear.
   private static func singleLine(_ text: String) -> String? {
-    let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    let line = lines.filter { !$0.isEmpty }.joined(separator: " ")
     return line.isEmpty ? nil : line
   }
 
