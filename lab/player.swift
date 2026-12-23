@@ -22,6 +22,9 @@ case "multiline": title = "First line of a post\nSecond line of the post\n\nThir
 case "arabic": title = "هذه هي البداية ثم يأتي عنوان طويل جدا للأغنية لا يتسع له المكان المخصص للعنوان وهذه هي النهاية"
 case "mixed": title = "البداية أغنية طويلة جدا لا يتسع لها المكان (Official Video) النهاية"
 case "newline": title = "\n"
+case "indented": title = "\n      Song name\n    "
+case "arabic-english": title = "عمرو دياب - Tamally Maak (Official Music Video) [HD Remastered]"
+case "english-arabic": title = "Fairuz - نسم علينا الهوى من مفرق الوادي يا هوا"
 case "big": side = 3000
 default: break
 }
