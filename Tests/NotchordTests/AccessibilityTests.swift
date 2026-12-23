@@ -120,6 +120,8 @@ import Testing
     let line = try #require(marquee.strip.sublayers?.first)
     // The line starts at its right end. Rest there, then bring in the words on the left.
     #expect(abs(marquee.strip.frame.minX + line.frame.maxX - marquee.bounds.width) < 0.5)
+    // The next copy waits on the left, so that the loop has no gap.
+    #expect(try #require(marquee.strip.sublayers?.last).frame.maxX < line.frame.minX)
     #expect(marquee.strip.presentation()?.transform.m41 == 0)
     try await Task.sleep(for: .seconds(2.5))
     #expect(try #require(marquee.strip.presentation()).transform.m41 > 0)
