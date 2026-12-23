@@ -33,7 +33,7 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Click or drag the progress bar | Seek if the player reports a duration |
 | Swipe left or right over the panel with two fingers | Play the next or previous track |
 | Click the cover in the expanded panel | Open the source app |
-| Right-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
+| Right-click or Control-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |
 
 A title that does not fit scrolls. If **Reduce motion** is on in System Settings, long titles are cut, the bars stay still, and the panel fades between its two sizes.
