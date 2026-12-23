@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [look]
+        script: [e2e, stuck, look, install, test]
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,4 +20,5 @@ jobs:
       - run: ./scripts/build-app.sh
         env:
           NOTCHORD_SIGN_IDENTITY: "-"
+          NOTCHORD_ARCHS: arm64 x86_64
       - run: ./lab/${{ matrix.script }}.sh
