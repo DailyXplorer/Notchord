@@ -26,9 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // A second instance would draw another panel over the first one.
-    if let bundleID = Bundle.main.bundleIdentifier,
-      NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count > 1
-    {
+    if anotherCopyStartedFirst {
       NSApp.terminate(nil)
       return
     }
@@ -87,21 +85,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
   }
 
+  private var anotherCopyStartedFirst: Bool {
+    guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+    let this = NSRunningApplication.current
+    return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains { other in
+      other != this
+        && Self.startedFirst(
+          (other.launchDate, other.processIdentifier), before: (this.launchDate, this.processIdentifier))
+    }
+  }
+
+  /// Two copies that start together see each other. Both must agree on the one that quits, or none would
+  /// remain.
+  static func startedFirst(_ other: (date: Date?, pid: pid_t), before this: (date: Date?, pid: pid_t)) -> Bool {
+    // The date is missing if a shell started the executable. Assume that the other copy was here first.
+    guard let otherDate = other.date, let date = this.date else { return true }
+    return (otherDate, other.pid) < (date, this.pid)
+  }
+
   @objc private func toggleHideInFullScreen() { model.hidesInFullScreen.toggle() }
 
   @objc private func toggleLaunchAtLogin() {
+    let service = SMAppService.mainApp
     do {
-      if SMAppService.mainApp.status == .enabled {
-        try SMAppService.mainApp.unregister()
+      if service.status == .enabled {
+        try service.unregister()
       } else {
-        try SMAppService.mainApp.register()
+        try service.register()
       }
-    } catch {
+    } catch where service.status != .requiresApproval {
       let alert = NSAlert()
       alert.messageText = "Couldn’t change the Open at Login setting"
       alert.informativeText = error.localizedDescription
       NSApp.activate(ignoringOtherApps: true)
       alert.runModal()
+    } catch {
+      // Only the user can finish the change, in the settings that open below.
     }
+    // An app that was turned off in System Settings can only be turned on again there.
+    if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
   }
 }
