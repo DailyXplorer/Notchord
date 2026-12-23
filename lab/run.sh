@@ -1,40 +1,40 @@
 #!/bin/bash
 # Lab: exercise the real app on a macOS runner.
 cd "$(dirname "$0")/.."
-out="$RUNNER_TEMP/shots"; mkdir -p "$out"
-P="$RUNNER_TEMP/probe"
+T="$RUNNER_TEMP"; out="$T/shots"; mkdir -p "$out"; P="$T/probe"; F="$T/player"
 swiftc -O lab/probe.swift -o "$P" 2>&1 | grep error
-swiftc -O -parse-as-library scripts/fake-player.swift -o "$RUNNER_TEMP/fake" 2>&1 | grep error
-swiftc -O lab/exp.swift -o "$RUNNER_TEMP/exp" 2>&1 | grep error
-clang -fobjc-arc -framework Foundation lab/json.m -o "$RUNNER_TEMP/json" && "$RUNNER_TEMP/json"
-"$RUNNER_TEMP/exp"
-"$P" info
-echo "== env through open"
-PERL5OPT=-MDoesNotExist open dist/Notchord.app; sleep 4
-pgrep -fl "Notchord|main::bridge" | cut -c1-120
-ps eww -ax -o pid,command | grep "MacOS/Notchord" | grep -o "PERL5OPT=[^ ]*"
-pkill -x Notchord; sleep 1
-echo "== normal launch"
-open dist/Notchord.app; sleep 2
-"$RUNNER_TEMP/fake" 170 600 > "$RUNNER_TEMP/fake.log" 2>&1 &
-sleep 5
-pgrep -fl "Notchord|perl" | cut -c1-100
-shot() { screencapture -x -R "$((MX-330)),0,660,420" "$out/$1.png"; }
-W=$("$P" info | sed -n 's/^screen (0.0, 0.0, \([0-9]*\).*/\1/p'); MX=$((W/2)); echo "width $W"
+swiftc -O lab/player.swift -o "$F" 2>&1 | grep error
+LIB="$PWD/dist/Notchord.app/Contents/Frameworks/libNowPlayingBridge.dylib"
+L='use DynaLoader; my $lib = DynaLoader::dl_load_file($ARGV[0]) or die; my $e = DynaLoader::dl_find_symbol($lib, "notchord_bridge_main") or die; DynaLoader::dl_install_xsub("main::bridge", $e); main::bridge();'
+W=$("$P" info | sed -n 's/^screen (0.0, 0.0, \([0-9]*\).*/\1/p'); MX=$((W/2))
+shot() { screencapture -x -t jpg -R "$((MX-330)),0,660,240" "$out/$1.jpg"; }
 state() { echo "-- $1"; "$P" windows; shot "$1"; }
-"$P" move $((MX-300)) 400; sleep 1; state 01-compact
-"$P" move $MX 8; sleep 1.5; state 02-hover
-"$P" right $((MX-100)) 100; sleep 1; state 03-menu
-"$P" move $((MX+320)) 380; sleep 0.5; "$P" key 53; sleep 1.5; state 04-menu-closed-pointer-outside
-"$P" move $MX 8; sleep 1; "$P" move $((MX+320)) 390; sleep 1.5; state 05-left-normally
-"$P" move $MX 8; sleep 1.5; "$P" ctrlclick $((MX-20)) 60; sleep 1; state 06-ctrlclick; "$P" key 53; sleep 0.5
-"$P" move $((MX+320)) 380; sleep 1.5
-echo "== display mode change while expanded"
-"$P" modes | sort -u | head -20
-"$P" move $MX 8; sleep 1.5; state 07-before-mode
-"$P" setmode 1280 720 6 & sleep 3; "$P" windows; "$P" info | grep ^screen; screencapture -x "$out/08-mode.png"; wait %2 2>/dev/null; sleep 5
-state 09-after-mode
-cat "$RUNNER_TEMP/fake.log"
-log show --last 4m --predicate 'process == "Notchord"' --style compact 2>/dev/null | grep -iE "error|fault|exception" | head -20
-ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
+for mode in surrogate long multiline big storm; do
+  echo "== bridge alone: $mode"
+  ( sleep 9 ) | /usr/bin/perl -e "$L" "$LIB" | python3 lab/bridge-log.py > "$T/b.log" &
+  b=$!; sleep 0.5; "$F" $mode 7 > /dev/null 2>&1; wait $b
+  if [ $mode = storm ]; then echo "lines: $(wc -l < "$T/b.log")"; grep -m1 After "$T/b.log"; head -5 "$T/b.log"; tail -3 "$T/b.log"; else cat "$T/b.log"; fi
+done
+open dist/Notchord.app; sleep 2
+for mode in long multiline surrogate; do
+  "$P" move $((MX+320)) 500; "$F" $mode 9 >/dev/null 2>&1 & sleep 4; "$P" move $MX 8; sleep 2; state "title-$mode"; sleep 1.5; state "title-$mode-later"; "$P" move $((MX+320)) 500; wait $!; sleep 2.5
+done
+echo "== panel appears under a resting pointer"
+"$P" move $MX 8; sleep 0.5; "$F" plain 60 > "$T/f.log" 2>&1 & fp=$!; sleep 4; state under-pointer; "$P" move $((MX+3)) 9; sleep 1; state under-pointer-nudged
+echo "== cpu"; "$P" move $((MX+320)) 500; sleep 2
+for i in 1 2; do ps -axo time,command | grep -E "MacOS/Notchord|DynaLoader;" | grep -v grep | cut -c1-90; sleep 5; done
+"$P" move $MX 8; sleep 1; echo expanded; for i in 1 2; do ps -axo time,command | grep -E "MacOS/Notchord" | grep -v grep | cut -c1-90; sleep 5; done
+echo "== button held while the session ends"
+"$P" move $((MX)) 113; sleep 1; "$P" down; sleep 0.3; kill $fp; sleep 4; echo "ended:"; "$P" windows; "$P" dragto $((MX+320)) 500; "$P" up; sleep 0.5
+"$F" plain 60 >/dev/null 2>&1 & fp=$!; sleep 4; echo "new session:"; "$P" windows
+"$P" move $MX 8; sleep 1.5; echo "hover:"; "$P" windows; "$P" move $((MX+320)) 500; sleep 1.5; echo "left (should be compact):"; "$P" windows
+"$P" click $((MX+320)) 500; "$P" move $MX 8; sleep 1; "$P" move $((MX+320)) 500; sleep 1.5; echo "left again:"; "$P" windows
+echo "== display change that leaves the pointer outside"
+"$P" move $MX 8; sleep 1.5; "$P" windows; "$P" setmode 1920 1080 9 & sleep 5; "$P" where; "$P" windows; wait $!; sleep 1
+"$P" move $((MX+320)) 500; sleep 2; echo "reset:"; "$P" windows
+echo "== bridge that dies after each report"
+end=$((SECONDS+25)); n=0
+while [ $SECONDS -lt $end ]; do p=$(pgrep -f 'DynaLoader;' | head -1); if [ -n "$p" ] && [ "$p" != "$last" ]; then sleep 0.6; kill -9 $p; last=$p; n=$((n+1)); echo "killed $p at $SECONDS"; fi; sleep 0.1; done; echo "restarts in 25 s: $n"
+kill $fp
+for f in "$out"/*.jpg; do echo "SHOT $(basename "$f") $(base64 -i "$f" | tr -d '\n')"; done
 true

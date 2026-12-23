@@ -32,6 +32,13 @@ case "click":
   let p = CGPoint(x: d(2), y: d(3)); post(.leftMouseDown, p); usleep(40000); post(.leftMouseUp, p)
 case "ctrlclick":
   let p = CGPoint(x: d(2), y: d(3)); post(.leftMouseDown, p, flags: .maskControl); usleep(40000); post(.leftMouseUp, p, flags: .maskControl)
+case "down": post(.leftMouseDown, CGEvent(source: nil)!.location)
+case "up": post(.leftMouseUp, CGEvent(source: nil)!.location)
+case "where": print("pointer", CGEvent(source: nil)!.location)
+case "dragto":
+  let from = CGEvent(source: nil)!.location, to = CGPoint(x: d(2), y: d(3))
+  for i in 1...12 { let t = CGFloat(i) / 12
+    post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)); usleep(8000) }
 case "key":
   for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[2])!, keyDown: down)!.post(tap: .cghidEventTap); usleep(30000) }
 case "modes":
