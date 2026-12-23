@@ -25,24 +25,31 @@ struct MarqueeText: View {
         line.fixedSize().hidden().onGeometryChange(for: CGFloat.self, of: \.size.width) { textWidth = $0 }
       }
       .overlay {
-        if scrolls { ScrollingLine(line: line, scale: displayScale) }
+        if scrolls { ScrollingLine(line: line, scale: displayScale, startsOnRight: startsOnRight) }
       }
       // Present one text, whichever copies are on screen.
       .accessibilityRepresentation { Text(text) }
   }
 
   private var line: some View { Text(text).font(font).foregroundStyle(color).lineLimit(1) }
+
+  /// Arabic and Hebrew titles start at the right end of the line. Core Text decides like SwiftUI does,
+  /// from the first letter that has a direction.
+  private var startsOnRight: Bool {
+    CTLineGetOffsetForStringIndex(CTLineCreateWithAttributedString(NSAttributedString(string: text)), 0, nil) > 0
+  }
 }
 
 /// The parent gives each text its own identity, so the line never changes after creation.
 private struct ScrollingLine<Line: View>: NSViewRepresentable {
   let line: Line
   let scale: CGFloat
+  let startsOnRight: Bool
 
   func makeNSView(context: Context) -> MarqueeLayerView {
     let renderer = ImageRenderer(content: line.fixedSize())
     renderer.scale = scale
-    return MarqueeLayerView(image: renderer.cgImage, scale: scale)
+    return MarqueeLayerView(image: renderer.cgImage, scale: scale, startsOnRight: startsOnRight)
   }
 
   func updateNSView(_ view: MarqueeLayerView, context: Context) {}
@@ -62,8 +69,11 @@ final class MarqueeLayerView: NSView {
   let strip = CALayer()
   private let edges = CAGradientLayer()
   private let lineSize: CGSize
+  /// Rest on the right end of the line and scroll to the right.
+  private let startsOnRight: Bool
 
-  init(image: CGImage?, scale: CGFloat) {
+  init(image: CGImage?, scale: CGFloat, startsOnRight: Bool) {
+    self.startsOnRight = startsOnRight
     lineSize = image.map { CGSize(width: CGFloat($0.width) / scale, height: CGFloat($0.height) / scale) } ?? .zero
     super.init(frame: .zero)
     wantsLayer = true
@@ -71,12 +81,13 @@ final class MarqueeLayerView: NSView {
       let copy = CALayer()
       copy.contents = image
       copy.contentsScale = scale
-      copy.frame = CGRect(origin: CGPoint(x: CGFloat(index) * (lineSize.width + Self.gap), y: 0), size: lineSize)
+      let offset = CGFloat(index) * (lineSize.width + Self.gap)
+      copy.frame = CGRect(origin: CGPoint(x: startsOnRight ? -offset : offset, y: 0), size: lineSize)
       strip.addSublayer(copy)
     }
     layer?.addSublayer(strip)
-    edges.startPoint = CGPoint(x: 0, y: 0.5)
-    edges.endPoint = CGPoint(x: 1, y: 0.5)
+    edges.startPoint = CGPoint(x: startsOnRight ? 1 : 0, y: 0.5)
+    edges.endPoint = CGPoint(x: startsOnRight ? 0 : 1, y: 0.5)
     // The first letter stays sharp while the line is at rest.
     edges.colors = Self.edgeColors(leading: 1)
     layer?.mask = edges
@@ -93,7 +104,9 @@ final class MarqueeLayerView: NSView {
     guard bounds.width > 0 else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    strip.frame = CGRect(x: 0, y: (bounds.height - lineSize.height) / 2, width: bounds.width, height: lineSize.height)
+    strip.frame = CGRect(
+      x: startsOnRight ? bounds.width - lineSize.width : 0, y: (bounds.height - lineSize.height) / 2,
+      width: bounds.width, height: lineSize.height)
     edges.frame = bounds
     let fade = NSNumber(value: Double(min(0.5, Self.fade / bounds.width)))
     edges.locations = [0, fade, NSNumber(value: 1 - fade.doubleValue), 1]
@@ -110,7 +123,7 @@ final class MarqueeLayerView: NSView {
     let duration = Self.rest + travel / Self.pointsPerSecond
     let restEnd = Self.rest / duration
     let scroll = CAKeyframeAnimation(keyPath: "transform.translation.x")
-    scroll.values = [0, 0, -travel]
+    scroll.values = [0, 0, startsOnRight ? travel : -travel]
     scroll.keyTimes = [0, NSNumber(value: restEnd), 1]
     add(scroll, to: strip, duration: duration)
 
