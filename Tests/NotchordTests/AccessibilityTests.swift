@@ -110,21 +110,25 @@ import Testing
     #expect(first < 0 && second < first)
   }
 
-  @Test func anArabicTitleStartsWithItsFirstWords() async throws {
-    let title = String(repeating: "عنوان طويل جدا ", count: 6) + "(Official Video)"
+  @Test(arguments: [
+    (String(repeating: "عنوان طويل جدا ", count: 6) + "(Official Video)", true),
+    ("اسم - A long English name that takes most of the line (Official Video)", false),
+  ])
+  func aTitleStartsWhereMostOfItStarts(_ title: String, _ startsOnRight: Bool) async throws {
     let (model, window, host) = try await makePanel(title: title)
     defer { window.close() }
     model.hoverChanged(true)
     try await Task.sleep(for: .milliseconds(800))
     let marquee = try #require(host.first(MarqueeLayerView.self))
-    let line = try #require(marquee.strip.sublayers?.first)
-    // The line starts at its right end. Rest there, then bring in the words on the left.
-    #expect(abs(marquee.strip.frame.minX + line.frame.maxX - marquee.bounds.width) < 0.5)
-    // The next copy waits on the left, so that the loop has no gap.
-    #expect(try #require(marquee.strip.sublayers?.last).frame.maxX < line.frame.minX)
+    let line = try #require(marquee.strip.sublayers?.first).frame.offsetBy(dx: marquee.strip.frame.minX, dy: 0)
+    let next = try #require(marquee.strip.sublayers?.last).frame.offsetBy(dx: marquee.strip.frame.minX, dy: 0)
+    // Rest at the start of the line, with the next copy waiting at its end. Then bring in the end.
+    #expect(abs(startsOnRight ? line.maxX - marquee.bounds.width : line.minX) < 0.5)
+    #expect(startsOnRight ? next.maxX < line.minX : next.minX > line.maxX)
     #expect(marquee.strip.presentation()?.transform.m41 == 0)
     try await Task.sleep(for: .seconds(2.5))
-    #expect(try #require(marquee.strip.presentation()).transform.m41 > 0)
+    let moved = try #require(marquee.strip.presentation()).transform.m41
+    #expect(startsOnRight ? moved > 0 : moved < 0)
   }
 
   // MARK: VoiceOver
