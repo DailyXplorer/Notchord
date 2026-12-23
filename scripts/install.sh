@@ -2,15 +2,26 @@
 # Build Notchord, install it in /Applications, and launch it.
 set -euo pipefail
 
-# Resolve symbolic links, because ps reports the real path of a running copy.
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILT="$ROOT_DIR/dist/Notchord.app"
 INSTALLED="/Applications/Notchord.app"
 
+is_notchord() {
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" == "com.local.notchord" ]]
+}
+
+# Print the process of each running copy, whichever folder the user opened it from.
+running_copies() {
+  local pid path bundle
+  while read -r pid path; do
+    bundle="${path%/Contents/MacOS/Notchord}"
+    if [[ "$bundle" != "$path" ]] && is_notchord "$bundle"; then echo "$pid"; fi
+  done < <(ps -axww -o pid=,comm=)
+}
+
 # Never stop or remove a different app with the same name.
 if [[ -e "$INSTALLED" || -L "$INSTALLED" ]]; then
-  identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALLED/Contents/Info.plist" 2>/dev/null || true)"
-  if [[ -L "$INSTALLED" || "$identifier" != "com.local.notchord" ]]; then
+  if [[ -L "$INSTALLED" ]] || ! is_notchord "$INSTALLED"; then
     echo "Cannot install Notchord. Another app already exists at $INSTALLED." >&2
     exit 1
   fi
@@ -30,20 +41,18 @@ trap cleanup EXIT
 ditto "$BUILT" "$stage/Notchord.app"
 codesign --verify --deep --strict "$stage/Notchord.app"
 
-# The new copy quits at launch if another one is running, including one opened from dist.
-while read -r pid path; do
-  if [[ "$path" == "$INSTALLED/Contents/MacOS/Notchord" || "$path" == "$BUILT/Contents/MacOS/Notchord" ]]; then
-    kill "$pid" 2>/dev/null || true
-    for _ in {1..20}; do
-      kill -0 "$pid" 2>/dev/null || break
-      sleep 0.1
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "Notchord is still running. Installation canceled." >&2
-      exit 1
-    fi
+# The new copy would quit at launch if another one were still running.
+for pid in $(running_copies); do
+  kill "$pid" 2>/dev/null || true
+  for _ in {1..20}; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "Notchord is still running. Installation canceled." >&2
+    exit 1
   fi
-done < <(ps -axww -o pid=,comm=)
+done
 if [[ -d "$INSTALLED" ]]; then mv "$INSTALLED" "$stage/previous"; fi
 mv "$stage/Notchord.app" "$INSTALLED"
 if ! open "$INSTALLED"; then
@@ -53,4 +62,9 @@ fi
 
 # Leave one copy for Spotlight and login items.
 rm -rf "$BUILT"
+sleep 2
+if [[ -z "$(running_copies)" ]]; then
+  echo "Notchord is installed in $INSTALLED, but it quit at launch. Quit any other copy, then open it." >&2
+  exit 1
+fi
 echo "Installed and launched: $INSTALLED"

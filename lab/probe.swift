@@ -30,7 +30,13 @@ case "right":
   let p = CGPoint(x: d(2), y: d(3)); post(.rightMouseDown, p, .right); usleep(40000); post(.rightMouseUp, p, .right)
 case "click":
   let p = CGPoint(x: d(2), y: d(3)); post(.leftMouseDown, p); usleep(40000); post(.leftMouseUp, p)
+case "flags": print("control held:", CGEventSource.flagsState(.combinedSessionState).contains(.maskControl))
 case "ctrlclick":
+  // Press and release the real key. A flag on the click alone would stay set for later events.
+  let p = CGPoint(x: d(2), y: d(3))
+  func control(_ down: Bool) { CGEvent(keyboardEventSource: nil, virtualKey: 59, keyDown: down)!.post(tap: .cghidEventTap); usleep(40000) }
+  control(true); post(.leftMouseDown, p, flags: .maskControl); usleep(40000); post(.leftMouseUp, p, flags: .maskControl); usleep(40000); control(false)
+case "ctrlclick-flag-only":
   let p = CGPoint(x: d(2), y: d(3)); post(.leftMouseDown, p, flags: .maskControl); usleep(40000); post(.leftMouseUp, p, flags: .maskControl)
 case "down": post(.leftMouseDown, CGEvent(source: nil)!.location)
 case "up": post(.leftMouseUp, CGEvent(source: nil)!.location)

@@ -31,4 +31,9 @@ jobs:
         run: ./scripts/build-app.sh
         env:
           NOTCHORD_SIGN_IDENTITY: "-"
+      # A build for several architectures goes through another build system.
+      - name: Build the app like a release
+        run: ./scripts/build-app.sh
+        env:
+          NOTCHORD_SIGN_IDENTITY: "-"
           NOTCHORD_ARCHS: arm64 x86_64

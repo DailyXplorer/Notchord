@@ -8,10 +8,7 @@ try() { n=$(wc -l < "$log"); away; sleep 1; "$P" move $MX 8; sleep 1.2; h=$(heig
 open_menu() { "$P" move $MX 8; sleep 1.2; "$P" $1 $((MX-60)) 60; sleep 0.8; "$P" key 53; sleep 0.5; }
 restart() { pkill -f 'DynaLoader;'; sleep 4; }
 try plain
-open_menu right; try right-click
-open_menu ctrlclick; try control-click
-restart; try restart
-open_menu right; away; sleep 1.5; restart; try right-click-restart
+open_menu ctrlclick; "$P" flags; try control-click
 open_menu ctrlclick; away; sleep 1.5; restart; try control-click-restart
-restart; try restart-again
+open_menu ctrlclick-flag-only; "$P" flags; try flag-only
 kill $fp; finish

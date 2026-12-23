@@ -16,13 +16,13 @@ Notchord shows the active player reported by macOS, including browser tabs and v
 
 You need macOS 14 or later. Download `Notchord.zip` from the [latest release](https://github.com/DailyXplorer/Notchord/releases/latest), open it, and move Notchord to the Applications folder.
 
-Apple has not notarized the download, so macOS refuses to open it. If you trust this repository, run this command once, then open Notchord.
+Apple has not notarized the download, so macOS refuses to open it and suggests moving it to the Trash. If you trust this repository, run this command after each download, then open Notchord. It skips Apple's malware check for this app only.
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Notchord.app
 ```
 
-Start playing a song or video to see the panel. Notchord has no Dock or menu bar icon. To quit it, right-click the panel, or open Notchord again to get the same menu.
+Start playing a song or video to see the panel. Notchord has no Dock or menu bar icon. To quit it, right-click the panel, or open Notchord again to get the same menu. Quit it before you replace it with a new version.
 
 ### Install from source
 

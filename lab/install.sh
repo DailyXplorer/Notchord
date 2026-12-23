@@ -3,7 +3,7 @@
 . "$(dirname "$0")/lib.sh"
 running() { ps -axww -o comm= | grep 'MacOS/Notchord$'; }
 export NOTCHORD_SIGN_IDENTITY=-
-lipo -archs dist/Notchord.app/Contents/MacOS/Notchord dist/Notchord.app/Contents/Frameworks/*.dylib
+lipo dist/Notchord.app/Contents/MacOS/Notchord -verify_arch arm64 x86_64; expect "both architectures" $? 0
 echo "== as a download"
 mkdir "$T/dl"; ditto -c -k --keepParent dist/Notchord.app "$T/dl/Notchord.zip"; ls -lh "$T/dl"; spctl --status
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$T/dl/Notchord.zip"
@@ -23,7 +23,9 @@ open "$long/dist/Notchord.app"; sleep 2; running
 "$T/link/scripts/install.sh" | tail -2; sleep 3
 expect "only the installed copy runs" "$(running)" /Applications/Notchord.app/Contents/MacOS/Notchord
 expect "no copy is left in dist" "$(ls "$long/dist" | wc -l | tr -d ' ')" 0
-echo "== install.sh over the installed copy"
+echo "== install.sh over a copy that runs from another folder, then over the installed copy"
+pkill -x Notchord; sleep 1; ditto /Applications/Notchord.app "$T/Downloads/Notchord.app"; open "$T/Downloads/Notchord.app"; sleep 2; running
+"$T/link/scripts/install.sh" | tail -1; sleep 1; expect "the other copy is gone" "$(running)" /Applications/Notchord.app/Contents/MacOS/Notchord
 old=$(pgrep -x Notchord); "$T/link/scripts/install.sh" | tail -1; sleep 3
 expect "only the new copy runs" "$(running)" /Applications/Notchord.app/Contents/MacOS/Notchord
 expect "the process is new" "$([ "$(pgrep -x Notchord)" != "$old" ] && echo yes)" yes

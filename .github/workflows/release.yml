@@ -34,6 +34,7 @@ jobs:
           NOTCHORD_ARCHS: arm64 x86_64
       - name: Publish the release
         run: |
+          lipo dist/Notchord.app/Contents/MacOS/Notchord -verify_arch arm64 x86_64
           ditto -c -k --keepParent dist/Notchord.app Notchord.zip
           gh release create "$GITHUB_REF_NAME" Notchord.zip --verify-tag --title "Notchord ${GITHUB_REF_NAME#v}" \
             --generate-notes --notes "[How to install Notchord](https://github.com/$GITHUB_REPOSITORY#install)"
