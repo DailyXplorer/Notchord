@@ -39,10 +39,13 @@ struct MarqueeText: View {
 
   private var line: some View { Text(text).font(font).foregroundStyle(color).lineLimit(1) }
 
-  /// Arabic and Hebrew titles start at the right end of the line. Core Text decides like SwiftUI does,
-  /// from the first letter that has a direction.
+  /// Arabic and Hebrew titles start at the right end of the line. In a title that mixes them with
+  /// English, follow the longer part, so that most words come in the order in which people read them.
   private var startsOnRight: Bool {
-    CTLineGetOffsetForStringIndex(CTLineCreateWithAttributedString(NSAttributedString(string: text)), 0, nil) > 0
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+    let rightToLeft = (CTLineGetGlyphRuns(line) as! [CTRun]).filter { CTRunGetStatus($0).contains(.rightToLeft) }
+    let width = rightToLeft.reduce(0) { $0 + CTRunGetTypographicBounds($1, CFRange(), nil, nil, nil) }
+    return width > CTLineGetTypographicBounds(line, nil, nil, nil) / 2
   }
 }
 
