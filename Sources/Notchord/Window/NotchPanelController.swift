@@ -58,6 +58,8 @@ final class NotchHostingView: NSHostingView<NotchView> {
   }
 
   override func mouseDown(with event: NSEvent) {
+    // On a Mac, a Control-click is a right-click.
+    if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
     isMouseDown = true
     super.mouseDown(with: event)
   }
@@ -175,6 +177,8 @@ final class NotchPanelController {
     // The panel can move to a display that shows a full-screen app, and Notchord can start on one.
     checkFullScreen()
     settle(on: model.presentation)
+    // An open panel can move away from the pointer without a mouse exit. Nothing else would close it.
+    if !NSMouseInRect(NSEvent.mouseLocation, panel.frame, false) { model.hoverChanged(false) }
   }
 
   private func transition(to presentation: NotchPresentation) {
