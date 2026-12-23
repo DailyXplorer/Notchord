@@ -3,7 +3,9 @@
 . "$(dirname "$0")/lib.sh"
 away
 echo "== two copies started together"
-open -n "$APP" & open -n "$APP" & wait; sleep 3; expect "one copy survives" "$(pgrep -x Notchord | wc -l | tr -d ' ')" 1; pkill -x Notchord; sleep 0.5
+cp -R "$APP" "$T/Other.app"; one=0
+for i in $(seq 12); do open -n "$APP" & open -n "$T/Other.app" & wait $!; sleep 1.6; [ "$(pgrep -x Notchord | wc -l | tr -d ' ')" = 1 ] && one=$((one+1)); pkill -x Notchord; sleep 0.4; done
+expect "one copy survives each time" "$one" 12
 echo "== environment"
 PERL5OPT=-MDoesNotExist PERL5LIB=/nowhere open "$APP"; sleep 2.5; expect "bridge runs whatever PERL5OPT says" "$(pgrep -f 'DynaLoader;' | wc -l | tr -d ' ')" 1; pkill -x Notchord; sleep 0.5
 open "$APP"; sleep 1.5

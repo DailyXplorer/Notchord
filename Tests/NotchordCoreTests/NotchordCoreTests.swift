@@ -104,9 +104,12 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(!detector.resolve(b).isPlaying)
   }
 
-  @Test(arguments: [(#"First line\r\n\nSecond line"#, "First line Second line"), (#"\n"#, "Untitled media")])
+  @Test(arguments: [
+    (#"First line\r\n\nSecond line"#, "First line Second line"), (#"\n      Indented name\n    "#, "Indented name"),
+    (#"\n"#, "Untitled media"), (#"\n   \n"#, "Untitled media"),
+  ])
   func aTitleBecomesASingleLine(_ sent: String, _ shown: String) throws {
-    guard case .nowPlaying(let item, _) = try decode(#"{"type":"nowPlaying","title":"\#(sent)","artist":"\n"}"#) else {
+    guard case .nowPlaying(let item, _) = try decode(#"{"type":"nowPlaying","title":"\#(sent)","artist":"\n \n"}"#) else {
       Issue.record("Expected a Now Playing event")
       return
     }
@@ -322,7 +325,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   }
 
   /// Late reports make the position look a little faster or slower than it is.
-  @Test(arguments: [1.25, 1.5, 1.75])
+  @Test(arguments: [1.25, 1.5, 1.75, 2])
   func fasterPlaybackIsRecognized(_ speed: Double) {
     var detector = PlaybackDetector()
     let resolved = (0..<8).map { i in
@@ -334,10 +337,10 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(resolved.dropFirst().allSatisfy { $0 })
   }
 
-  @Test func aSkipOnAPausedPlayerIsNotPlayback() {
+  @Test(arguments: [0.25, 1, 1.75, 2, 2.5]) func aSkipOnAPausedPlayerIsNotPlayback(_ delay: TimeInterval) {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
-    #expect(!detector.resolve(report(playing: false, elapsed: 15, at: 2.4)).isPlaying)
+    #expect(!detector.resolve(report(playing: false, elapsed: 15, at: delay)).isPlaying)
   }
 
   @Test func realPauseIsShownAtOnce() {
@@ -416,5 +419,29 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(PlayerCommand.next.wireLine == "next")
     #expect(PlayerCommand.previous.wireLine == "previous")
     #expect(PlayerCommand.seek(12.5).wireLine == "seek 12.500")
+  }
+}
+
+@Suite struct RestartPolicyTests {
+  @Test func theDelayGrowsAfterShortRunsAndNeverEnds() {
+    var policy = RestartPolicy()
+    #expect((0..<8).map { _ in policy.delay(afterRunOf: .seconds(3)) } == [1, 2, 4, 8, 16, 32, 32, 32])
+  }
+
+  @Test func theWarningAppearsWithTheFifthShortRun() {
+    var policy = RestartPolicy()
+    let warnings = (0..<6).map { _ in
+      _ = policy.delay(afterRunOf: .seconds(3))
+      return policy.keepsQuitting
+    }
+    #expect(warnings == [false, false, false, false, true, true])
+  }
+
+  @Test func aLongRunStartsOver() {
+    var policy = RestartPolicy()
+    for _ in 0..<6 { _ = policy.delay(afterRunOf: .seconds(3)) }
+    #expect(policy.delay(afterRunOf: .seconds(3600)) == 1)
+    #expect(!policy.keepsQuitting)
+    #expect(policy.delay(afterRunOf: .seconds(3)) == 1)
   }
 }

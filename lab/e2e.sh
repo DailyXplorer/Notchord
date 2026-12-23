@@ -16,6 +16,7 @@ away; sleep 1.5; expect "compact after leaving" "$(height)" 31
 "$P" move $MX 8; sleep 0.05; away; sleep 0.8; expect "crossing the notch does not open it" "$(height)" 31
 "$P" move $MX 8; sleep 1.2; "$P" right $((MX-60)) 60; sleep 0.8; expect "right-click menu" "$("$P" windows | wc -l | tr -d ' ')" 2; shot e2e-menu 330; "$P" key 53; sleep 0.5
 "$P" ctrlclick $((MX-60)) 60; sleep 0.8; expect "control-click menu" "$("$P" windows | wc -l | tr -d ' ')" 2; "$P" key 53; sleep 0.5
+n=$(wc -l < "$log"); "$P" ctrlclick $MX 148; sleep 0.8; expect "control-click on pause opens the menu" "$("$P" windows | wc -l | tr -d ' ')" 2; "$P" key 53; sleep 0.8; expect "and sends nothing" "$(wc -l < "$log")" "$n"
 away; sleep 1.5
 pkill -f 'DynaLoader;'; sleep 4; expect "back after the bridge quits" "$(height)" 31
 "$P" move $MX 8; sleep 1.2; "$P" click $MX 148; sleep 0.8; expect "commands after a restart" "$(tail -1 "$log")" "got pause"; "$P" click $MX 148; away; sleep 1

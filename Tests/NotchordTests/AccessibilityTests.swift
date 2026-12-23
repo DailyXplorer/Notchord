@@ -88,7 +88,7 @@ import Testing
   @Test func onlyATitleThatDoesNotFitScrolls() async throws {
     let long = "A deliberately long track title to check how the panel shows text"
     // A picture of the last title would be too wide to draw, so the title would vanish.
-    let post = String(repeating: long, count: 40)
+    let post = String(repeating: long, count: 100)
     for (title, reduceMotion) in [("Track", false), (long, true), (post, false)] {
       let (model, window, host) = try await makePanel(title: title, reduceMotion: reduceMotion)
       defer { window.close() }
@@ -122,6 +122,8 @@ import Testing
     let line = try #require(marquee.strip.sublayers?.first)
     // The line starts at its right end. Rest there, then bring in the words on the left.
     #expect(abs(marquee.strip.frame.minX + line.frame.maxX - marquee.bounds.width) < 0.5)
+    // The next copy waits on the left, so that the loop has no gap.
+    #expect(try #require(marquee.strip.sublayers?.last).frame.maxX < line.frame.minX)
     #expect(marquee.strip.presentation()?.transform.m41 == 0)
     try await Task.sleep(for: .seconds(2.5))
     #expect(try #require(marquee.strip.presentation()).transform.m41 > 0)

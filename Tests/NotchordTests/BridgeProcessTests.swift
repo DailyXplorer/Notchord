@@ -7,8 +7,8 @@ import Testing
 /// Run a shell script in place of Perl.
 @MainActor
 struct BridgeProcessTests {
-  private func run(_ script: String, for seconds: Double) async throws -> [BridgeEvent] {
-    let bridge = NowPlayingBridge { ("/bin/sh", ["-c", script]) }
+  private func run(_ script: String, shell: String = "/bin/sh", for seconds: Double) async throws -> [BridgeEvent] {
+    let bridge = NowPlayingBridge { (shell, ["-c", script]) }
     var events: [BridgeEvent] = []
     bridge.onEvent = { events.append($0) }
     bridge.start()
@@ -18,9 +18,16 @@ struct BridgeProcessTests {
   }
 
   @Test func aBridgeThatQuitsAfterEachReportRestartsLessAndLessOften() async throws {
-    let reports = try await run(#"echo '{"type":"nowPlaying","title":"A"}'"#, for: 5).filter { $0 != .idle }
-    // Launches start after about 0, 1, 3, and 7 seconds.
+    let script = #"echo '{"type":"nowPlaying","title":"A"}'; sleep 0.2"#
+    let reports = try await run(script, for: 5).filter { $0 != .idle }
+    // Launches start after about 0, 1, 3, and 8 seconds.
     #expect(reports.count == 3)
+  }
+
+  @Test func aBridgeThatCannotStartIsRetried() async throws {
+    let failures = try await run("", shell: "/not/installed", for: 2).filter { $0 != .idle }
+    // Launches fail after about 0, 1, and 3 seconds.
+    #expect(failures.count == 2)
   }
 
   @Test func theUsersPerlOptionsDoNotReachTheBridge() async throws {

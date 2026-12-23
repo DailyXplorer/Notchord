@@ -111,6 +111,8 @@ final class NotchHostingView: NSHostingView<NotchView> {
 final class NotchPanelController {
   private let model: NotchModel
   private let contextMenu: NSMenu
+  private let currentScreen: @MainActor () -> NotchScreen?
+  private let pointerLocation: @MainActor () -> CGPoint
   private let panel = NotchPanel()
   private var screen: NotchScreen?
   private var hostingView: NotchHostingView?
@@ -121,9 +123,16 @@ final class NotchPanelController {
   /// Wait for the springs in NotchModel to settle before shrinking the window.
   private static let settleDelay: TimeInterval = 0.7
 
-  init(model: NotchModel, contextMenu: NSMenu) {
+  /// Tests supply their own display and pointer.
+  init(
+    model: NotchModel, contextMenu: NSMenu,
+    currentScreen: @escaping @MainActor () -> NotchScreen? = { NotchScreen.current() },
+    pointerLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
+  ) {
     self.model = model
     self.contextMenu = contextMenu
+    self.currentScreen = currentScreen
+    self.pointerLocation = pointerLocation
     model.onPresentationWillChange = { [weak self] presentation in
       self?.transition(to: presentation)
     }
@@ -154,7 +163,7 @@ final class NotchPanelController {
 
   /// Rebuild for the current display at launch and after a display, resolution, or lid change.
   private func rebuild() {
-    guard let screen = NotchScreen.current() else {
+    guard let screen = currentScreen() else {
       // AppKit can briefly have no screen during a transition. Keep the last valid frame.
       return
     }
@@ -177,8 +186,11 @@ final class NotchPanelController {
     // The panel can move to a display that shows a full-screen app, and Notchord can start on one.
     checkFullScreen()
     settle(on: model.presentation)
-    // An open panel can move away from the pointer without a mouse exit. Nothing else would close it.
-    if !NSMouseInRect(NSEvent.mouseLocation, panel.frame, false) { model.hoverChanged(false) }
+    // An open panel can move away from the pointer without a mouse exit. Close it, unless VoiceOver
+    // could have opened it. VoiceOver leaves the pointer where it is and has its own action to close.
+    if !NSMouseInRect(pointerLocation(), panel.frame, false), !NSWorkspace.shared.isVoiceOverEnabled {
+      model.hoverChanged(false)
+    }
   }
 
   private func transition(to presentation: NotchPresentation) {

@@ -15,13 +15,8 @@ final class NowPlayingBridge {
   private var clientPID: Int32?
   private var lines = LineBuffer()
   private var launchedAt = ContinuousClock.now
-  private var shortRuns = 0
+  private var restarts = RestartPolicy()
   private var isStopped = false
-
-  /// A bridge that quits sooner than this is likely to quit the same way again.
-  private static let stableRun: Duration = .seconds(60)
-  /// Explain the problem in the menu from this many short runs in a row.
-  private static let shortRunsBeforeWarning = 5
 
   /// Perl loads the library and hands control to the bridge.
   private static let launcher = """
@@ -122,6 +117,9 @@ final class NowPlayingBridge {
     for line in lines.append(chunk) {
       // Each message contains a complete state, so skip malformed lines.
       guard let event = try? BridgeEvent.decode(line: line, receivedAt: Date()) else { continue }
+      // A report can still be in the pipe when the bridge quits. A track would bring back a panel whose
+      // controls do nothing until the next launch. A failure still explains why the bridge quit.
+      if process == nil { guard case .failure = event else { continue } }
       // Target the last player the app saw. An update for a new player may still be in the pipe.
       if case .nowPlaying(let item, _) = event { clientPID = item.track.clientPID }
       else { clientPID = nil }
@@ -141,13 +139,8 @@ final class NowPlayingBridge {
     guard !isStopped else { return }
     // Clear the panel so a failed bridge cannot leave a stale track on screen.
     onEvent?(.idle)
-    // A bridge can report the current track and then crash on it every time, so only a long run clears
-    // the count.
-    shortRuns = launchedAt.duration(to: .now) < Self.stableRun ? shortRuns + 1 : 1
-    if shortRuns >= Self.shortRunsBeforeWarning { onEvent?(.failure("The Now Playing bridge keeps quitting")) }
-    // Double the delay after each short run, up to 32 seconds. The next track may work, so never give
-    // up for good.
-    let delay = pow(2, Double(min(shortRuns, 6) - 1))
+    let delay = restarts.delay(afterRunOf: launchedAt.duration(to: .now))
+    if restarts.keepsQuitting { onEvent?(.failure("The Now Playing bridge keeps quitting")) }
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
       MainActor.assumeIsolated { self?.start() }
     }

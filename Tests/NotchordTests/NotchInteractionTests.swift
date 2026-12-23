@@ -12,12 +12,20 @@ import Testing
 @Suite(.serialized) struct NotchInteractionTests {
   private let layout = NotchLayout(notch: CGSize(width: 185, height: 32))
 
-  private func makeOverlay(model: NotchModel) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
+  private func makeOverlay(
+    model: NotchModel, display: FakeDisplay? = nil
+  ) throws -> (NotchPanelController, NSWindow, NotchHostingView) {
     // The controller reads the real display, which can show a full-screen app during the tests.
     model.hidesInFullScreen = false
     let app = NSApplication.shared
     let existing = Set(app.windows.map(ObjectIdentifier.init))
-    let controller = NotchPanelController(model: model, contextMenu: NSMenu())
+    let controller =
+      if let display {
+        NotchPanelController(
+          model: model, contextMenu: NSMenu(), currentScreen: { display.screen }, pointerLocation: { display.pointer })
+      } else {
+        NotchPanelController(model: model, contextMenu: NSMenu())
+      }
     let panel = try #require(app.windows.first { !existing.contains(ObjectIdentifier($0))
       && $0.contentView?.subviews.first is NotchHostingView })
     panel.ignoresMouseEvents = true
@@ -54,6 +62,29 @@ import Testing
       #expect(!panel.isOnActiveSpace)
       panel.orderOut(nil)
     }
+  }
+
+  @Test(.disabled(if: NSWorkspace.shared.isVoiceOverEnabled, "VoiceOver keeps the panel open"), arguments: [true, false])
+  func aDisplayChangeClosesOnlyAPanelThatLeavesThePointer(_ leaves: Bool) async throws {
+    let real = try #require(NotchScreen.current())
+    let display = FakeDisplay(screen: real, pointer: CGPoint(x: real.frame.midX, y: real.frame.maxY - 60))
+    let model = NotchModel()
+    let (controller, panel, _) = try makeOverlay(model: model, display: display)
+    defer { withExtendedLifetime(controller) { panel.orderOut(nil) } }
+    let item = NowPlaying(
+      track: Track(title: "Track"), clock: PlaybackClock(elapsed: 10, measuredAt: Date(), rate: 1, duration: 200),
+      isPlaying: true)
+    model.handle(.nowPlaying(item, artwork: nil))
+    model.hoverChanged(true)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(model.presentation == .expanded)
+
+    // The panel sits at the top, so a lower display takes it away from the pointer.
+    display.screen = NotchScreen(
+      displayID: real.displayID, frame: real.frame.offsetBy(dx: 0, dy: leaves ? -200 : -10), layout: real.layout)
+    NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(model.presentation == (leaves ? .compact : .expanded))
   }
 
   /// The controller builds its own views, so this test cannot override the system setting.
@@ -264,8 +295,8 @@ import Testing
 
   /// A right-click or a Control-click must open the menu because there is no menu bar icon.
   ///
-  /// scripts/test.sh runs this test in its own process. After a real menu closes, the test process
-  /// can exit at any later point with code 0, which hides every test that has not run yet.
+  /// scripts/test.sh runs this test in its own process for each click. After a real menu closes, the
+  /// test process can exit at any later point with code 0, which hides every test that has not run yet.
   @Test(.enabled(if: ProcessInfo.processInfo.environment["NOTCHORD_MENU_TEST"] != nil))
   func rightClickOpensTheAppMenu() async throws {
     let (_, window, _) = try await makeExpandedPanel()
@@ -283,15 +314,15 @@ import Testing
     RunLoop.main.add(closer, forMode: .common)
     defer { closer.invalidate() }
 
-    for (type, modifiers) in [(NSEvent.EventType.rightMouseDown, NSEvent.ModifierFlags()), (.leftMouseDown, .control)] {
-      let event = try #require(
-        NSEvent.mouseEvent(
-          with: type, location: CGPoint(x: 40, y: 40), modifierFlags: modifiers,
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 0, clickCount: 1, pressure: 1))
-      window.sendEvent(event)
-    }
-    #expect(opened.count == 2)
+    let isControlClick = ProcessInfo.processInfo.environment["NOTCHORD_MENU_TEST"] == "control"
+    let event = try #require(
+      NSEvent.mouseEvent(
+        with: isControlClick ? .leftMouseDown : .rightMouseDown, location: CGPoint(x: 40, y: 40),
+        modifierFlags: isControlClick ? .control : [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: 1))
+    window.sendEvent(event)
+    #expect(opened.count == 1)
   }
 }
 
@@ -324,6 +355,18 @@ struct NotchLayoutTests {
 private final class MenuOpenings: NSObject, NSMenuDelegate {
   var count = 0
   func menuWillOpen(_ menu: NSMenu) { count += 1 }
+}
+
+/// Stand in for the display and the pointer that the window controller reads.
+@MainActor
+private final class FakeDisplay {
+  var screen: NotchScreen
+  let pointer: CGPoint
+
+  init(screen: NotchScreen, pointer: CGPoint) {
+    self.screen = screen
+    self.pointer = pointer
+  }
 }
 
 @MainActor
