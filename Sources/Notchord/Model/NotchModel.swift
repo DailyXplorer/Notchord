@@ -84,7 +84,8 @@ final class NotchModel {
       updateArtwork(for: nowPlaying, data: artworkData)
       mutate { $0.update(nowPlaying: nowPlaying) }
     case .idle, .failure:
-      if case .failure(let reason) = event { failure = reason }
+      // An idle report also shows that the bridge works again.
+      failure = if case .failure(let reason) = event { reason } else { nil }
       detector.reset()
       // A pending hover belongs to the panel that just disappeared.
       hoverWork?.cancel()
