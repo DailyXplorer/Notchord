@@ -85,16 +85,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
   }
 
-  /// Two copies that start together see each other. Only the later one may quit, or none would remain.
   private var anotherCopyStartedFirst: Bool {
     guard let bundleID = Bundle.main.bundleIdentifier else { return false }
     let this = NSRunningApplication.current
     return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains { other in
-      guard other != this else { return false }
-      // The date is missing if a shell started the executable. Assume that the other copy was here first.
-      guard let date = this.launchDate, let otherDate = other.launchDate else { return true }
-      return (otherDate, other.processIdentifier) < (date, this.processIdentifier)
+      other != this
+        && Self.startedFirst(
+          (other.launchDate, other.processIdentifier), before: (this.launchDate, this.processIdentifier))
     }
+  }
+
+  /// Two copies that start together see each other. Both must agree on the one that quits, or none would
+  /// remain.
+  static func startedFirst(_ other: (date: Date?, pid: pid_t), before this: (date: Date?, pid: pid_t)) -> Bool {
+    // The date is missing if a shell started the executable. Assume that the other copy was here first.
+    guard let otherDate = other.date, let date = this.date else { return true }
+    return (otherDate, other.pid) < (date, this.pid)
   }
 
   @objc private func toggleHideInFullScreen() { model.hidesInFullScreen.toggle() }
