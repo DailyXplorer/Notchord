@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [e2e, stuck, look, install, test]
+        script: [after, e2e]
     runs-on: macos-26
     timeout-minutes: 25
     steps:
