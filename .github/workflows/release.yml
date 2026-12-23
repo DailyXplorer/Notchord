@@ -39,6 +39,8 @@ jobs:
           # Publishing a release on GitHub creates its tag, which starts this job. Only the download is missing.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" Notchord.zip --clobber
+            # An interrupted run leaves a draft behind.
+            gh release edit "$GITHUB_REF_NAME" --draft=false
           else
             gh release create "$GITHUB_REF_NAME" Notchord.zip --verify-tag --title "Notchord ${GITHUB_REF_NAME#v}" \
               --generate-notes --notes "[How to install Notchord](https://github.com/$GITHUB_REPOSITORY#install)"
