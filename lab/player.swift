@@ -19,6 +19,9 @@ switch mode {
 case "surrogate": title = NSString(characters: [0x43, 0x75, 0x74, 0x20, 0xD83D], length: 5) as String
 case "long": title = String(repeating: "Wide title ", count: 300)
 case "multiline": title = "First line of a post\nSecond line of the post\n\nThird"
+case "arabic": title = "هذه هي البداية ثم يأتي عنوان طويل جدا للأغنية لا يتسع له المكان المخصص للعنوان وهذه هي النهاية"
+case "mixed": title = "البداية أغنية طويلة جدا لا يتسع لها المكان (Official Video) النهاية"
+case "newline": title = "\n"
 case "big": side = 3000
 default: break
 }
