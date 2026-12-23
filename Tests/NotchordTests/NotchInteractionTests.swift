@@ -262,7 +262,7 @@ import Testing
     #expect(sent().map(\.wireLine) == ["next", "previous"])
   }
 
-  /// A right-click must open the menu because there is no menu bar icon.
+  /// A right-click or a Control-click must open the menu because there is no menu bar icon.
   ///
   /// scripts/test.sh runs this test in its own process. After a real menu closes, the test process
   /// can exit at any later point with code 0, which hides every test that has not run yet.
@@ -283,13 +283,15 @@ import Testing
     RunLoop.main.add(closer, forMode: .common)
     defer { closer.invalidate() }
 
-    let event = try #require(
-      NSEvent.mouseEvent(
-        with: .rightMouseDown, location: CGPoint(x: 40, y: 40), modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-        eventNumber: 0, clickCount: 1, pressure: 1))
-    window.sendEvent(event)
-    #expect(opened.count == 1)
+    for (type, modifiers) in [(NSEvent.EventType.rightMouseDown, NSEvent.ModifierFlags()), (.leftMouseDown, .control)] {
+      let event = try #require(
+        NSEvent.mouseEvent(
+          with: type, location: CGPoint(x: 40, y: 40), modifierFlags: modifiers,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+          eventNumber: 0, clickCount: 1, pressure: 1))
+      window.sendEvent(event)
+    }
+    #expect(opened.count == 2)
   }
 }
 
