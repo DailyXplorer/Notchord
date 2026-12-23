@@ -35,7 +35,7 @@ cp -R "$ROOT_DIR/Support/Licenses" "$RESOURCES_DIR/Licenses"
 cp "$ROOT_DIR/LICENSE" "$RESOURCES_DIR/Licenses/Notchord-MIT.txt"
 
 # Compile the Phosphor icons and the app icon into Assets.car and AppIcon.icns.
-asset_plist="$(mktemp -t notchord-assets-plist)"
+asset_plist="$(mktemp "${TMPDIR:-/tmp}/notchord-assets-plist.XXXXXX")"
 trap 'rm -f "$asset_plist"' EXIT
 xcrun actool "$ROOT_DIR/Support/Assets.xcassets" \
   --compile "$RESOURCES_DIR" \
