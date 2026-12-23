@@ -112,6 +112,21 @@ import Testing
     #expect(first < 0 && second < first)
   }
 
+  @Test func anArabicTitleStartsWithItsFirstWords() async throws {
+    let title = String(repeating: "عنوان طويل جدا ", count: 6) + "(Official Video)"
+    let (model, window, host) = try await makePanel(title: title)
+    defer { window.close() }
+    model.hoverChanged(true)
+    try await Task.sleep(for: .milliseconds(800))
+    let marquee = try #require(host.first(MarqueeLayerView.self))
+    let line = try #require(marquee.strip.sublayers?.first)
+    // The line starts at its right end. Rest there, then bring in the words on the left.
+    #expect(abs(marquee.strip.frame.minX + line.frame.maxX - marquee.bounds.width) < 0.5)
+    #expect(marquee.strip.presentation()?.transform.m41 == 0)
+    try await Task.sleep(for: .seconds(2.5))
+    #expect(try #require(marquee.strip.presentation()).transform.m41 > 0)
+  }
+
   // MARK: VoiceOver
 
   /// Find an element by role in the tree that VoiceOver reads. SwiftUI's elements answer the
