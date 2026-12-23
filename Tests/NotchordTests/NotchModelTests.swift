@@ -143,4 +143,12 @@ struct NotchModelTests {
     model.handle(.nowPlaying(track("B"), artwork: nil))
     #expect(model.presentation == .compact)
   }
+
+  @Test func theMenuDropsTheErrorOnceTheBridgeRecovers() {
+    let model = NotchModel()
+    model.handle(.failure("Disconnected"))
+    #expect(model.failure == "Disconnected")
+    model.handle(.idle)
+    #expect(model.failure == nil)
+  }
 }

@@ -8,15 +8,20 @@ import Foundation
 final class NowPlayingBridge {
   var onEvent: ((BridgeEvent) -> Void)?
 
+  /// The command to run, or nil if the bridge is missing.
+  private let command: () -> (path: String, arguments: [String])?
   private var process: Process?
   private var commands: FileHandle?
   private var clientPID: Int32?
   private var lines = LineBuffer()
-  private var failedLaunches = 0
+  private var launchedAt = ContinuousClock.now
+  private var shortRuns = 0
   private var isStopped = false
 
-  /// Stop retrying if the bridge repeatedly fails at startup.
-  private static let maxFailedLaunches = 5
+  /// A bridge that quits sooner than this is likely to quit the same way again.
+  private static let stableRun: Duration = .seconds(60)
+  /// Explain the problem in the menu from this many short runs in a row.
+  private static let shortRunsBeforeWarning = 5
 
   /// Perl loads the library and hands control to the bridge.
   private static let launcher = """
@@ -27,18 +32,31 @@ final class NowPlayingBridge {
     main::bridge();
     """
 
-  func start() {
-    guard process == nil, !isStopped else { return }
+  /// Tests run a script in place of Perl.
+  init(command: @escaping () -> (path: String, arguments: [String])? = NowPlayingBridge.perl) {
+    self.command = command
+  }
+
+  static func perl() -> (path: String, arguments: [String])? {
     guard let library = Bundle.main.privateFrameworksURL?.appendingPathComponent("libNowPlayingBridge.dylib"),
       FileManager.default.fileExists(atPath: library.path)
-    else {
+    else { return nil }
+    return ("/usr/bin/perl", ["-e", launcher, library.path])
+  }
+
+  func start() {
+    guard process == nil, !isStopped else { return }
+    guard let command = command() else {
       onEvent?(.failure("The Now Playing bridge is missing from the app bundle"))
       return
     }
 
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-    process.arguments = ["-e", Self.launcher, library.path]
+    process.executableURL = URL(fileURLWithPath: command.path)
+    process.arguments = command.arguments
+    // An app opened from a terminal inherits the user's shell environment. Options for their own Perl
+    // scripts, such as PERL5OPT, can keep Perl from loading the bridge.
+    process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.contains("PERL") }
     let output = Pipe()
     let input = Self.commandPipe()
     process.standardOutput = output
@@ -63,9 +81,12 @@ final class NowPlayingBridge {
       }
     }
 
+    launchedAt = .now
     do {
       try process.run()
     } catch {
+      output.fileHandleForReading.readabilityHandler = nil
+      processDidExit()
       onEvent?(.failure("Couldn’t start the Now Playing bridge. \(error.localizedDescription)"))
       return
     }
@@ -107,8 +128,6 @@ final class NowPlayingBridge {
       if case .failure = event {
         // Retrying cannot restore missing MediaRemote symbols.
         isStopped = true
-      } else {
-        failedLaunches = 0
       }
       onEvent?(event)
     }
@@ -122,13 +141,13 @@ final class NowPlayingBridge {
     guard !isStopped else { return }
     // Clear the panel so a failed bridge cannot leave a stale track on screen.
     onEvent?(.idle)
-    failedLaunches += 1
-    guard failedLaunches <= Self.maxFailedLaunches else {
-      onEvent?(.failure("The Now Playing bridge keeps quitting at startup"))
-      return
-    }
-    // Double the delay after each failure to avoid a tight restart loop.
-    let delay = pow(2, Double(failedLaunches - 1))
+    // A bridge can report the current track and then crash on it every time, so only a long run clears
+    // the count.
+    shortRuns = launchedAt.duration(to: .now) < Self.stableRun ? shortRuns + 1 : 1
+    if shortRuns >= Self.shortRunsBeforeWarning { onEvent?(.failure("The Now Playing bridge keeps quitting")) }
+    // Double the delay after each short run, up to 32 seconds. The next track may work, so never give
+    // up for good.
+    let delay = pow(2, Double(min(shortRuns, 6) - 1))
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
       MainActor.assumeIsolated { self?.start() }
     }
