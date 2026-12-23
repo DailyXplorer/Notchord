@@ -23,8 +23,10 @@ public struct PlaybackDetector: Sendable {
   static let window: TimeInterval = 2.5
   /// Ignore samples close enough for measurement noise to dominate.
   static let minimumSpan: TimeInterval = 0.25
-  /// Range of position changes relative to elapsed time that counts as normal playback.
-  static let realTimeRatio = 0.6...1.5
+  /// Range of position changes relative to elapsed time that counts as playback. The upper bound
+  /// leaves room for noise at 1.5x and 1.75x. At 2x, a five-second skip on a paused player would look
+  /// like playback for the whole window.
+  static let realTimeRatio = 0.6...1.95
 
   /// A player may stop sending updates when it pauses. Expire inferred playback after this delay.
   public static let confirmationDelay: TimeInterval = 2
