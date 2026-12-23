@@ -6,6 +6,10 @@ permissions:
   contents: read
 jobs:
   lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [e2e, stuck]
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -16,4 +20,4 @@ jobs:
       - run: ./scripts/build-app.sh
         env:
           NOTCHORD_SIGN_IDENTITY: "-"
-      - run: ./lab/run.sh
+      - run: ./lab/${{ matrix.script }}.sh
