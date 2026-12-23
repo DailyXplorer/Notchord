@@ -39,9 +39,10 @@ public enum BridgeEvent: Equatable, Sendable {
         duration: wire.duration.flatMap { $0 > 0 ? $0 : nil }
       )
       let track = Track(
-        title: title,
-        artist: wire.artist ?? "",
-        album: wire.album ?? "",
+        // Dropping the whole message instead would leave the previous track on screen.
+        title: singleLine(title) ?? "Untitled media",
+        artist: wire.artist.flatMap(singleLine) ?? "",
+        album: wire.album.flatMap(singleLine) ?? "",
         sourceBundleID: wire.bundleID,
         sourcePID: wire.pid,
         clientPID: wire.clientPID
@@ -51,6 +52,13 @@ public enum BridgeEvent: Equatable, Sendable {
     default:
       throw DecodingError.unknownType(wire.type)
     }
+  }
+
+  /// A web page can supply a whole post as the title. The panel has room for a single line, so the
+  /// text after a line break would never appear.
+  private static func singleLine(_ text: String) -> String? {
+    let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    return line.isEmpty ? nil : line
   }
 
   private struct Wire: Decodable {
