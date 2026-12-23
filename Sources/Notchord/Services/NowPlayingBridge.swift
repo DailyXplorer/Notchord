@@ -9,7 +9,7 @@ final class NowPlayingBridge {
   var onEvent: ((BridgeEvent) -> Void)?
 
   /// The command to run, or nil if the bridge is missing.
-  private let command: () -> (path: String, arguments: [String])?
+  private let command: @MainActor () -> (path: String, arguments: [String])?
   private var process: Process?
   private var commands: FileHandle?
   private var clientPID: Int32?
@@ -33,7 +33,7 @@ final class NowPlayingBridge {
     """
 
   /// Tests run a script in place of Perl.
-  init(command: @escaping () -> (path: String, arguments: [String])? = NowPlayingBridge.perl) {
+  init(command: @escaping @MainActor () -> (path: String, arguments: [String])? = NowPlayingBridge.perl) {
     self.command = command
   }
 
