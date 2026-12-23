@@ -104,6 +104,19 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(!detector.resolve(b).isPlaying)
   }
 
+  @Test(arguments: [
+    (#"First line\r\n\nSecond line"#, "First line Second line"), (#"\n      Indented name\n    "#, "Indented name"),
+    (#"\n"#, "Untitled media"), (#"\n   \n"#, "Untitled media"),
+  ])
+  func aTitleBecomesASingleLine(_ sent: String, _ shown: String) throws {
+    guard case .nowPlaying(let item, _) = try decode(#"{"type":"nowPlaying","title":"\#(sent)","artist":"\n \n"}"#) else {
+      Issue.record("Expected a Now Playing event")
+      return
+    }
+    #expect(item.track.title == shown)
+    #expect(item.track.artist.isEmpty)
+  }
+
   @Test func decodesIdleAndFailure() throws {
     #expect(try decode(#"{"type":"idle"}"#) == .idle)
     #expect(try decode(#"{"type":"failure","reason":"x"}"#) == .failure("x"))

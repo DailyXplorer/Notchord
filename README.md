@@ -36,7 +36,7 @@ To build without installing, run `./scripts/build-app.sh`. You'll find the app i
 | Right-click or Control-click the panel | Toggle **Hide in Full Screen** or **Open at Login**, or quit Notchord |
 | Reopen Notchord in Finder or Spotlight | Open the same menu even when the panel is hidden |
 
-A title that does not fit scrolls. If **Reduce motion** is on in System Settings, long titles are cut, the bars stay still, and the panel fades between its two sizes.
+A title that does not fit scrolls, unless it is as long as a whole post. If **Reduce motion** is on in System Settings, long titles are cut, the bars stay still, and the panel fades between its two sizes.
 
 With VoiceOver, press the compact view to open the panel. The progress bar works as a slider, and the **Hide the playback controls** action closes the panel.
 
