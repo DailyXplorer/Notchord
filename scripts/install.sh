@@ -2,7 +2,8 @@
 # Build Notchord, install it in /Applications, and launch it.
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Resolve symbolic links, because ps reports the real path of a running copy.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BUILT="$ROOT_DIR/dist/Notchord.app"
 INSTALLED="/Applications/Notchord.app"
 
@@ -29,23 +30,21 @@ trap cleanup EXIT
 ditto "$BUILT" "$stage/Notchord.app"
 codesign --verify --deep --strict "$stage/Notchord.app"
 
-if [[ -d "$INSTALLED" ]]; then
-  executable="$INSTALLED/Contents/MacOS/Notchord"
-  while read -r pid path; do
-    if [[ "$path" == "$executable" ]]; then
-      kill "$pid" 2>/dev/null || true
-      for _ in {1..20}; do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.1
-      done
-      if kill -0 "$pid" 2>/dev/null; then
-        echo "Notchord is still running. Installation canceled." >&2
-        exit 1
-      fi
+# The new copy quits at launch if another one is running, including one opened from dist.
+while read -r pid path; do
+  if [[ "$path" == "$INSTALLED/Contents/MacOS/Notchord" || "$path" == "$BUILT/Contents/MacOS/Notchord" ]]; then
+    kill "$pid" 2>/dev/null || true
+    for _ in {1..20}; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "Notchord is still running. Installation canceled." >&2
+      exit 1
     fi
-  done < <(ps -ax -o pid=,comm=)
-  mv "$INSTALLED" "$stage/previous"
-fi
+  fi
+done < <(ps -axww -o pid=,comm=)
+if [[ -d "$INSTALLED" ]]; then mv "$INSTALLED" "$stage/previous"; fi
 mv "$stage/Notchord.app" "$INSTALLED"
 if ! open "$INSTALLED"; then
   mv "$INSTALLED" "$stage/Notchord.app"
