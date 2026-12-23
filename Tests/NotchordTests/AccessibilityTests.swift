@@ -87,7 +87,9 @@ import Testing
 
   @Test func onlyATitleThatDoesNotFitScrolls() async throws {
     let long = "A deliberately long track title to check how the panel shows text"
-    for (title, reduceMotion) in [("Track", false), (long, true)] {
+    // A picture of the last title would be too wide to draw, so the title would vanish.
+    let post = String(repeating: long, count: 40)
+    for (title, reduceMotion) in [("Track", false), (long, true), (post, false)] {
       let (model, window, host) = try await makePanel(title: title, reduceMotion: reduceMotion)
       defer { window.close() }
       model.hoverChanged(true)
