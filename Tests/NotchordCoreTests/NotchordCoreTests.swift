@@ -389,3 +389,27 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(PlayerCommand.seek(12.5).wireLine == "seek 12.500")
   }
 }
+
+@Suite struct RestartPolicyTests {
+  @Test func theDelayGrowsAfterShortRunsAndNeverEnds() {
+    var policy = RestartPolicy()
+    #expect((0..<8).map { _ in policy.delay(afterRunOf: .seconds(3)) } == [1, 2, 4, 8, 16, 32, 32, 32])
+  }
+
+  @Test func theWarningAppearsWithTheFifthShortRun() {
+    var policy = RestartPolicy()
+    let warnings = (0..<6).map { _ in
+      _ = policy.delay(afterRunOf: .seconds(3))
+      return policy.keepsQuitting
+    }
+    #expect(warnings == [false, false, false, false, true, true])
+  }
+
+  @Test func aLongRunStartsOver() {
+    var policy = RestartPolicy()
+    for _ in 0..<6 { _ = policy.delay(afterRunOf: .seconds(3)) }
+    #expect(policy.delay(afterRunOf: .seconds(3600)) == 1)
+    #expect(!policy.keepsQuitting)
+    #expect(policy.delay(afterRunOf: .seconds(3)) == 1)
+  }
+}
