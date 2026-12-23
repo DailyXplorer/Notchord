@@ -12,17 +12,31 @@ Control music and video from your Mac's notch. Hover over the notch to see what'
 
 Notchord shows the active player reported by macOS, including browser tabs and voice messages. The player stays at the physical notch while you swipe between desktops, and hides while an app is in full screen. If no display has a notch, it sits in the middle of the main display's menu bar.
 
-## Install from source
+## Install
 
-You need macOS 14 or later and Xcode with Swift 6. Run this command from the repository root.
+You need macOS 14 or later. Download `Notchord.zip` from the [latest release](https://github.com/DailyXplorer/Notchord/releases/latest), open it, and move Notchord to the Applications folder.
+
+Apple has not notarized the download, so macOS refuses to open it and suggests moving it to the Trash. If you trust this repository, run this command after each download, then open Notchord. It skips Apple's malware check for this app only.
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Notchord.app
+```
+
+Start playing a song or video to see the panel. Notchord has no Dock or menu bar icon. To quit it, right-click the panel, or open Notchord again to get the same menu. Quit it before you replace it with a new version.
+
+### Install from source
+
+You need Xcode with Swift 6. Run this command from the repository root.
 
 ```bash
 ./scripts/install.sh
 ```
 
-The script builds and signs Notchord, installs it in `/Applications`, and launches it. Start playing a song or video to see the panel. Notchord has no Dock or menu bar icon.
+The script builds and signs Notchord, installs it in `/Applications`, and launches it.
 
 To build without installing, run `./scripts/build-app.sh`. You'll find the app in `dist/Notchord.app`. Both scripts use an Apple Development certificate if one is available. Otherwise, they sign the app ad hoc. To force ad hoc signing, set `NOTCHORD_SIGN_IDENTITY=-` before the command.
+
+To publish a release, set the version in [Info.plist](Support/Info.plist) and push a matching tag, such as `v1.0.0`. GitHub Actions tests and builds the app for Apple silicon and Intel, then publishes the download.
 
 ## Controls
 
