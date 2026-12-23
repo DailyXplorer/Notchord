@@ -19,14 +19,15 @@ public struct PlaybackDetector: Sendable {
   /// Playback inferred from position alone needs another update before confirmationDelay expires.
   public private(set) var isInferringPlayback = false
 
-  /// A wider window could mistake two separate pauses for continuous playback.
-  static let window: TimeInterval = 2.5
+  /// A wider window could mistake two separate pauses for continuous playback. Inferred playback
+  /// expires after the same delay, so a later report could not confirm it anyway.
+  static let window: TimeInterval = confirmationDelay
   /// Ignore samples close enough for measurement noise to dominate.
   static let minimumSpan: TimeInterval = 0.25
   /// Range of position changes relative to elapsed time that counts as playback. The upper bound
-  /// leaves room for noise at 1.5x and 1.75x. At 2x, a five-second skip on a paused player would look
-  /// like playback for the whole window.
-  static let realTimeRatio = 0.6...1.95
+  /// leaves room for noise at 2x. A five-second skip on a paused player stays above it, because the
+  /// window limits that skip to 2.5 times real time or more.
+  static let realTimeRatio = 0.6...2.3
 
   /// A player may stop sending updates when it pauses. Expire inferred playback after this delay.
   public static let confirmationDelay: TimeInterval = 2

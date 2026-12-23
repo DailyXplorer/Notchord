@@ -312,7 +312,7 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
   }
 
   /// Late reports make the position look a little faster or slower than it is.
-  @Test(arguments: [1.25, 1.5, 1.75])
+  @Test(arguments: [1.25, 1.5, 1.75, 2])
   func fasterPlaybackIsRecognized(_ speed: Double) {
     var detector = PlaybackDetector()
     let resolved = (0..<8).map { i in
@@ -324,10 +324,10 @@ private func playing(_ isPlaying: Bool = true) -> NowPlaying {
     #expect(resolved.dropFirst().allSatisfy { $0 })
   }
 
-  @Test func aSkipOnAPausedPlayerIsNotPlayback() {
+  @Test(arguments: [0.25, 1, 1.75, 2, 2.5]) func aSkipOnAPausedPlayerIsNotPlayback(_ delay: TimeInterval) {
     var detector = PlaybackDetector()
     _ = detector.resolve(report(playing: false, elapsed: 10, at: 0))
-    #expect(!detector.resolve(report(playing: false, elapsed: 15, at: 2.4)).isPlaying)
+    #expect(!detector.resolve(report(playing: false, elapsed: 15, at: delay)).isPlaying)
   }
 
   @Test func realPauseIsShownAtOnce() {
