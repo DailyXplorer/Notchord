@@ -11,10 +11,13 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
 BRIDGE="$FRAMEWORKS_DIR/libNowPlayingBridge.dylib"
 
-echo "Building $APP_NAME (release)..."
-swift build --package-path "$ROOT_DIR" -c release
+# Build for this Mac only, unless NOTCHORD_ARCHS lists other architectures.
+build=(swift build --package-path "$ROOT_DIR" -c release)
+for arch in ${NOTCHORD_ARCHS:-}; do build+=(--arch "$arch"); done
 
-BIN_PATH="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
+echo "Building $APP_NAME (release)..."
+"${build[@]}"
+BIN_PATH="$("${build[@]}" --show-bin-path)"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$CONTENTS_DIR/MacOS" "$RESOURCES_DIR/Fonts" "$FRAMEWORKS_DIR"
